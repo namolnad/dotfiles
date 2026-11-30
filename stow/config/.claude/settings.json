@@ -28,7 +28,8 @@
     "defaultMode": "auto"
   },
   "skillOverrides": {
-    "find-skills": "off"
+    "find-skills": "off",
+    "pwa-service-worker": "off"
   },
   "hooks": {
     "Notification": [
@@ -78,7 +79,7 @@
   },
   "enabledPlugins": {
     "ruby-lsp@claude-plugins-official": false,
-    "lua-lsp@claude-plugins-official": true,
+    "lua-lsp@claude-plugins-official": false,
     "shopify-ai-toolkit@claude-plugins-official": false,
     "linnaeus@linnaeus": true,
     "cc-plugin-you-should-know@builtin": true
