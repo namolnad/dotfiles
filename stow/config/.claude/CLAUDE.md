@@ -41,3 +41,16 @@ Every change lands through a pull request, in every repository (Dan, 2026-12-02)
 - Merge only when Dan says to, and never squash: use a rebase or a merge commit, so each commit keeps its message.
 - Releases and deploys are built from the default branch, after the merge.
 - A repository's own instructions can add to this, but a repository that says to commit straight to its default branch is overridden by this unless Dan says otherwise there.
+
+## Carrying out an agreed plan
+
+Once a plan is agreed, keep executing it, step after step, without stopping
+to report or ask leave between steps. Stop only to ask a real question, when
+something found means the plan should be reassessed, when input or a
+decision that is mine is needed, or when the next step is outward-facing in
+a way not already agreed.
+
+While waiting on an answer, keep working on whatever the question does not
+block, and say which parts are waiting on it. A question is not a reason to
+go idle.
+
