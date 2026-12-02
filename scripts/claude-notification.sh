@@ -1,7 +1,26 @@
 #!/bin/bash
 
 # Claude Code notification script
-# Smart notification: sound if not muted, alert if muted and not in Claude window
+# Smart notification: sound if not muted, alert if muted and not in Claude window.
+# Stays quiet where the alert would only pile up unseen: inside Herdr (which
+# surfaces agent attention itself), over SSH, and when nobody is at this Mac.
+
+# Herdr sets HC_TERMINAL_ID in the terminals it hosts
+[ -n "$HC_TERMINAL_ID" ] && exit 0
+[ -n "$SSH_CONNECTION" ] || [ -n "$SSH_TTY" ] && exit 0
+
+# Seconds without keyboard or mouse input after which nobody is taken to be
+# here, as when the session is driven by remote control from another device
+IDLE_LIMIT=300
+# Seconds before an unanswered dialog closes itself, so alerts never stack up
+DIALOG_TIMEOUT=600
+
+HOOK_INPUT=$(cat)
+HOOK_MESSAGE=$(printf '%s' "$HOOK_INPUT" | jq -r '.message // empty' 2>/dev/null)
+
+IDLE_NS=$(ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print $NF; exit}')
+IDLE_SECONDS=$(( ${IDLE_NS:-0} / 1000000000 ))
+[ "$IDLE_SECONDS" -ge "$IDLE_LIMIT" ] && exit 0
 
 # Get current working directory
 PROJECT_DIR=$(pwd)
@@ -79,7 +98,11 @@ if [ "$MUTED" = "false" ]; then
     # System not muted - just play sound
     afplay /System/Library/Sounds/Ping.aiff
 elif [ "$IN_CLAUDE_WINDOW" = "false" ]; then
-    # System muted AND not in Claude window - show dialog
+    # System muted AND not in Claude window - show dialog, at most one per
+    # directory at a time: the lock directory exists while its dialog is open
+    LOCK_DIR="${TMPDIR:-/tmp}/claude-notification-$(printf '%s' "$PROJECT_DIR" | shasum | cut -c1-16)"
+    mkdir "$LOCK_DIR" 2>/dev/null || exit 0
+
     MESSAGE="$TAB_INFO"
     if [ -n "$WORKSPACE_INFO" ]; then
         MESSAGE="$MESSAGE
@@ -90,9 +113,19 @@ Project: $PROJECT_NAME
 Directory: $PROJECT_DIR
 Time: $TIMESTAMP
 
-Claude Code needs your attention."
+${HOOK_MESSAGE:-Claude Code needs your attention.}"
 
-    osascript -e "tell application \"System Events\" to display dialog \"$MESSAGE\" buttons {\"OK\"} default button 1 with title \"Claude Code Alert\""
+    # Backgrounded so the hook returns at once; the message goes in as an
+    # argument, not spliced into the AppleScript, so quotes in it are harmless
+    (
+        trap 'rmdir "$LOCK_DIR"' EXIT
+        osascript - "$MESSAGE" "$DIALOG_TIMEOUT" >/dev/null 2>&1 <<'APPLESCRIPT'
+on run argv
+    tell application "System Events" to display dialog (item 1 of argv) buttons {"OK"} default button 1 with title "Claude Code Alert" giving up after ((item 2 of argv) as integer)
+end run
+APPLESCRIPT
+    ) </dev/null >/dev/null 2>&1 &
+    disown
 fi
 
 # If muted AND in Claude window, do nothing (user is already looking at Claude)
