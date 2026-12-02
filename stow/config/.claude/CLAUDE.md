@@ -30,3 +30,13 @@ for the value goes in `docs/`.
 Treat your own prior measurements as experiments, not as facts. If a decision
 rests on one, say which measurement and be ready to re-run it rather than citing
 the comment you wrote.
+
+## Changes go through pull requests
+
+Every change lands through a pull request, in every repository (Dan, 2026-12-02).
+
+- Work on a branch of your own, in a worktree of your own (`git worktree add`), started from the current `origin/<default branch>`. Never commit to the default branch, including in a checkout other sessions share.
+- Open the pull request with `gh pr create --body-file`. Attach screenshots, renders and videos with `--attach 'path.png#alt text'` (`gh pr edit <n> --attach` adds more later). Don't commit images to the repository just to show them.
+- Merge only when Dan says to, and never squash: use a rebase or a merge commit, so each commit keeps its message.
+- Releases and deploys are built from the default branch, after the merge.
+- A repository's own instructions can add to this, but a repository that says to commit straight to its default branch is overridden by this unless Dan says otherwise there.
