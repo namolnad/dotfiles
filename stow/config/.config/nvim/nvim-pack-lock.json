@@ -9,9 +9,9 @@
       "src": "https://github.com/L3MON4D3/LuaSnip"
     },
     "blink.cmp": {
-      "rev": "e0d51adba95174760e2e1454fe39543d96194118",
+      "rev": "78336bc89ee5365633bcf754d93df01678b5c08f",
       "src": "https://github.com/saghen/blink.cmp",
-      "version": "'v1'"
+      "version": "1.0.0 - 2.0.0"
     },
     "claudecode.nvim": {
       "rev": "6ad8e0fdbda84486f13f7f1fa4802942f4877f13",

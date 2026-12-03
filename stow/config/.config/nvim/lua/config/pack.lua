@@ -43,7 +43,7 @@ vim.pack.add({
   'https://github.com/nvim-lua/plenary.nvim',
 
   -- Completion
-  { src = 'https://github.com/saghen/blink.cmp', version = 'v1' },
+  { src = 'https://github.com/saghen/blink.cmp', version = vim.version.range('1.*') },
   'https://github.com/rafamadriz/friendly-snippets',
   'https://github.com/milanglacier/minuet-ai.nvim',
 
