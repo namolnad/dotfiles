@@ -42,6 +42,17 @@
     "pwa-service-worker": "off"
   },
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|Write|NotebookEdit|Grep|Glob|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/Developer/dotfiles/scripts/claude-credentials-guard.sh"
+          }
+        ]
+      }
+    ],
     "Notification": [
       {
         "matcher": "",
