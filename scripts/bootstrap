@@ -664,6 +664,40 @@ step_app_store() {
   }
 }
 
+# A machine that runs tailscaled as a system daemon (one that must stay on the
+# tailnet at the login window) runs a copy of the binary that
+# `tailscaled install-system-daemon` put in /usr/local/bin, so upgrading the
+# formula leaves the daemon on the old version. Installing again copies the
+# new binary over and restarts the daemon, which drops tailnet connections
+# for a moment, an SSH session over Tailscale included.
+TAILSCALED_PLIST=/Library/LaunchDaemons/com.tailscale.tailscaled.plist
+TAILSCALED_COPY=/usr/local/bin/tailscaled
+
+step_tailscale_daemon() {
+  local formula running latest
+  if [[ ! -f $TAILSCALED_PLIST ]]; then
+    skip "no system daemon on this Mac"
+    return 0
+  fi
+  formula=$(brew --prefix)/opt/tailscale/bin/tailscaled
+  [[ -x $formula ]] || {
+    reason "the tailscale formula isn't installed"
+    return 1
+  }
+  running=$("$TAILSCALED_COPY" --version 2>/dev/null | head -1)
+  latest=$("$formula" --version 2>/dev/null | head -1)
+  if [[ -n $running && $running == "$latest" ]]; then
+    detail "up to date ($running)"
+    return 0
+  fi
+  ensure_sudo || {
+    reason "updating the daemon needs sudo"
+    return 1
+  }
+  run sudo -A "$formula" install-system-daemon || return 1
+  ((DRY_RUN)) || detail "${running:-unknown} -> $latest"
+}
+
 # PJs has no cask: it's a single release zip
 step_pjs() {
   local tmp
@@ -984,6 +1018,7 @@ main() {
   step "Dotfiles into ~" step_stow
   step "Homebrew packages" step_brew_packages
   step "App Store apps" step_app_store
+  step "Tailscale daemon" step_tailscale_daemon
   step "PJs" step_pjs
   step "Ruby and Node" step_mise_tools
   step "fzf shell integration" step_fzf
