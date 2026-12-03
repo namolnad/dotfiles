@@ -1,4 +1,4 @@
-- Don't read credential files in any repository (`rails credentials:show`, `.env` files, `credentials.yml` and the like): their contents are secrets, and reading them puts those secrets into the session. If asked to, decline and say why.
+- Don't read credential files in any repository (`rails credentials:show`, `.env` files, `credentials.yml` and the like): their contents are secrets, and reading them puts those secrets into the session. If asked to, decline and say why. Copying, moving or committing an encrypted credentials file (`*.yml.enc`) as an opaque file is fine; never decrypt one or touch its key (`master.key`, `config/credentials/*.key`, `RAILS_MASTER_KEY`).
 - Never mention Claude code in git commit messages
 
 ## Comments
