@@ -105,6 +105,10 @@ mas 'Pixelmator Pro', id: 1_289_583_905
 mas 'Remote Desktop', id: 409_907_375
 mas 'Simplefax', id: 1_165_017_252
 mas 'Slack', id: 803_453_959
-mas 'Tailscale', id: 1_475_387_142
+# A machine running the system tailscaled daemon must not also run the
+# app, which starts a second, per-session node.
+unless File.exist?('/Library/LaunchDaemons/com.tailscale.tailscaled.plist')
+  mas 'Tailscale', id: 1_475_387_142
+end
 mas 'TestFlight', id: 899_247_664
 mas 'Vimari', id: 1_480_933_944
