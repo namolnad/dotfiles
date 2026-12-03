@@ -82,7 +82,9 @@
     "lua-lsp@claude-plugins-official": false,
     "shopify-ai-toolkit@claude-plugins-official": false,
     "linnaeus@linnaeus": true,
-    "cc-plugin-you-should-know@builtin": true
+    "cc-plugin-you-should-know@builtin": true,
+    "swift-lsp@claude-plugins-official": true,
+    "typescript-lsp@claude-plugins-official": true
   },
   "extraKnownMarketplaces": {
     "linnaeus": {
