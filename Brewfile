@@ -92,6 +92,13 @@ cask 'postico'
 cask 'postman'
 cask 'rocket'
 cask 'saffsanity/sill/sill', trusted: true
+# The standalone app from Tailscale's own package rather than the App
+# Store build, because the App Store build ships releases later.
+# A machine running the system tailscaled daemon must not also run the
+# app, which starts a second, per-session node.
+unless File.exist?('/Library/LaunchDaemons/com.tailscale.tailscaled.plist')
+  cask 'tailscale-app'
+end
 cask 'textream'
 cask 'vlc'
 cask 'wezterm'
@@ -105,10 +112,5 @@ mas 'Pixelmator Pro', id: 1_289_583_905
 mas 'Remote Desktop', id: 409_907_375
 mas 'Simplefax', id: 1_165_017_252
 mas 'Slack', id: 803_453_959
-# A machine running the system tailscaled daemon must not also run the
-# app, which starts a second, per-session node.
-unless File.exist?('/Library/LaunchDaemons/com.tailscale.tailscaled.plist')
-  mas 'Tailscale', id: 1_475_387_142
-end
 mas 'TestFlight', id: 899_247_664
 mas 'Vimari', id: 1_480_933_944
