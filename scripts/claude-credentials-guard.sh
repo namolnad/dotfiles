@@ -15,16 +15,22 @@ deny() {
   exit 0
 }
 
+# True if one of the path's components is exactly `credentials`, so names
+# like `integration_credentials/` don't count.
+in_credentials_dir() {
+  case "/$1/" in
+    */credentials/*) return 0 ;;
+  esac
+  return 1
+}
+
 # A path inside a credentials folder is allowed only if it's an encrypted file.
 check_path() {
   local path="${1%\"}"
   path="${path#\"}"
   path="${path%\'}"
   path="${path#\'}"
-  case "$path" in
-    *credentials/*|*credentials) ;;
-    *) return 0 ;;
-  esac
+  in_credentials_dir "$path" || return 0
   case "$path" in
     *.enc) return 0 ;;
   esac
@@ -39,21 +45,21 @@ case "$tool" in
   Grep|Glob)
     path=$(jq -r '.tool_input.path // empty' <<<"$input")
     pattern=$(jq -r '.tool_input.pattern // empty' <<<"$input")
-    [[ "$path" == *credentials* || ( "$tool" == "Glob" && "$pattern" == *credentials/* ) ]] &&
+    if in_credentials_dir "$path" || { [[ "$tool" == Glob ]] && in_credentials_dir "$pattern"; }; then
       deny "Searching inside a credentials folder isn't allowed."
+    fi
     ;;
   Bash)
     command=$(jq -r '.tool_input.command // empty' <<<"$input")
-    [[ "$command" == *credentials:* || "$command" == *RAILS_MASTER_KEY* ]] &&
+    [[ "$command" =~ credentials:(show|edit|diff|fetch) ||"$command" == *RAILS_MASTER_KEY* ]] &&
       deny "Decrypting Rails credentials isn't allowed."
     first_word=$(awk '{print $1}' <<<"$command")
     # Split on whitespace and shell operators, then check each word that names
-    # a credentials path. A bare folder is allowed only as a cp/mv/git target.
+    # a credentials path. Only words with a slash count as paths, so the bare
+    # word in a commit message or heredoc passes. A bare folder is allowed
+    # only as a cp/mv/git target.
     for word in $(tr ';|&<>()' '      ' <<<"$command"); do
-      case "$word" in
-        *credentials/*|*credentials) ;;
-        *) continue ;;
-      esac
+      [[ "$word" == */* ]] || continue
       check_path "$word" && continue
       if [[ "$word" == */credentials/ || "$word" == */credentials ]] &&
          [[ "$first_word" == cp || "$first_word" == mv || "$first_word" == git ]]; then
