@@ -50,6 +50,10 @@ local function pick_scheme(target, on_choice)
     { 'xcodebuild', '-list', '-json', target.flag, target.bundle },
     { cwd = target.dir, text = true },
     vim.schedule_wrap(function(out)
+      if out.code ~= 0 then
+        vim.notify('xcodebuild -list failed:\n' .. (out.stderr or ''), vim.log.levels.ERROR)
+        return
+      end
       local ok, list = pcall(vim.json.decode, out.stdout or '')
       local info = ok and (list.workspace or list.project) or nil
       local schemes = info and info.schemes or {}

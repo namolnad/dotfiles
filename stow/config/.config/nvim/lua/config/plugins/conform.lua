@@ -10,7 +10,11 @@ local function has_ruff_config(bufnr)
   if not root then
     return false
   end
-  for line in io.lines(vim.fs.joinpath(root, 'pyproject.toml')) do
+  local ok, lines = pcall(vim.fn.readfile, vim.fs.joinpath(root, 'pyproject.toml'))
+  if not ok then
+    return false
+  end
+  for _, line in ipairs(lines) do
     if line:match '^%[tool%.ruff[%].]' then
       return true
     end
