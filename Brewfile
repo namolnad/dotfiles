@@ -61,15 +61,18 @@ brew 'zsh-autosuggestions'
 brew 'zsh-syntax-highlighting'
 
 # Language servers, formatters and linters that Neovim runs
+brew 'basedpyright'
 brew 'delve'
 brew 'eslint_d'
 brew 'lua-language-server'
 brew 'markdownlint-cli'
 brew 'prettier'
 brew 'prettierd'
+brew 'ruff'
 brew 'stylua'
 brew 'tree-sitter-cli'
 brew 'typescript-language-server'
+brew 'xcode-build-server'
 
 cask '1password'
 cask '1password-cli'
