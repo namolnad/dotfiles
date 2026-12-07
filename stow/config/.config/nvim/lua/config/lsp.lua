@@ -14,22 +14,20 @@ local capabilities = vim.tbl_deep_extend(
 
 vim.lsp.config('*', { capabilities = capabilities })
 
-local function has_sorbet_config()
-  return vim.fn.filereadable(vim.fn.getcwd() .. "/sorbet/config") == 1
-end
-
-local servers = {
+-- Each server's root_dir decides whether it starts for a buffer: sorbet only
+-- under a sorbet/config, ts_ls only with the workspace's own tsserver
+vim.lsp.enable {
+  'basedpyright',
   'lua_ls',
   'rubocop',
   'ruby_lsp',
+  'ruff',
+  'sorbet',
+  'sourcekit',
   'ts_ls',
 }
 
-if has_sorbet_config() then
-  table.insert(servers, 'sorbet')
-end
-
-vim.lsp.enable(servers)
+require('config.swift_build_server').setup()
 
 vim.api.nvim_create_autocmd('LspAttach', {
   group = vim.api.nvim_create_augroup('user-lsp-attach', { clear = true }),
@@ -64,6 +62,16 @@ vim.api.nvim_create_autocmd('LspAttach', {
     map('<leader>ds', require('telescope.builtin').lsp_document_symbols, '[D]ocument [S]ymbols')
     map('<leader>ws', require('telescope.builtin').lsp_dynamic_workspace_symbols, '[W]orkspace [S]ymbols')
     map('gD', vim.lsp.buf.declaration, '[G]oto [D]eclaration')
+    map('<leader>ci', function()
+      require('telescope.builtin').lsp_incoming_calls()
+    end, '[C]alls [I]ncoming')
+    map('<leader>co', function()
+      require('telescope.builtin').lsp_outgoing_calls()
+    end, '[C]alls [O]utgoing')
+    map('<leader>fS', function()
+      require('telescope.builtin').lsp_workspace_symbols { query = vim.fn.expand '<cword>' }
+    end, '[F]ind workspace [S]ymbol under cursor')
+    map('gK', vim.lsp.buf.signature_help, 'Signature help')
     -- K (hover), grn (rename), gra (code action) are 0.12 defaults; gD is not
   end,
 })
