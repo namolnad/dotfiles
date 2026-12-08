@@ -70,13 +70,14 @@ unset _brew_prefix
 # guessing.
 
 # User-installed tools, ahead of Homebrew so a local build wins over a brewed
-# one of the same name. Here rather than in ~/.zshrc so agent shells and
-# `ssh host 'cmd'` find them too.
+# one of the same name; that holds only in shells that are neither login nor
+# interactive, as those put Homebrew back in front. Here rather than in
+# ~/.zshrc so agent shells and `ssh host 'cmd'` find them too.
 [[ -d $HOME/.local/bin ]] && path=("$HOME/.local/bin" $path)
 
 # vips.pc requires libarchive, which Homebrew installs keg-only, so pkg-config
 # cannot resolve vips unless libarchive's own pkgconfig directory is searched.
-if [[ -n $HOMEBREW_PREFIX && -d $HOMEBREW_PREFIX/opt/libarchive/lib/pkgconfig ]]; then
+if [[ -n ${HOMEBREW_PREFIX-} && -d ${HOMEBREW_PREFIX-}/opt/libarchive/lib/pkgconfig ]]; then
   typeset -TUx PKG_CONFIG_PATH pkg_config_path
   pkg_config_path=(${pkg_config_path:#} "$HOMEBREW_PREFIX/opt/libarchive/lib/pkgconfig")
 fi
