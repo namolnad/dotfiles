@@ -107,8 +107,13 @@ step() {
   shift
   STEP_STATUS=ok STEP_DETAIL=
   heading "$name"
-  "$@"
-  rc=$?
+  if home_guard; then
+    "$@"
+    rc=$?
+  else
+    STEP_DETAIL="refused: test mode, and HOME isn't the test's own home"
+    rc=1
+  fi
   if ((rc != 0)); then
     STEP_STATUS=failed
     [[ -n $STEP_DETAIL ]] || STEP_DETAIL="exit status $rc"
@@ -138,6 +143,68 @@ run_as() {
 }
 
 have_tty() { { : </dev/tty; } 2>/dev/null; }
+
+# --- test mode -------------------------------------------------------------------
+
+# scripts/test-bootstrap loads this file as a library (BOOTSTRAP_LIB=1) with a
+# throwaway HOME it names in BOOTSTRAP_TEST_HOME, to run single steps. Either
+# variable puts the script in test mode: main and the re-exec into the clone
+# refuse to run, and every step first checks that HOME is that throwaway home.
+test_mode() { [[ -n ${BOOTSTRAP_LIB:-} || -n ${BOOTSTRAP_TEST_HOME:-} ]]; }
+
+refuse_in_test_mode() {
+  test_mode || return 0
+  printf 'bootstrap: refusing to %s: BOOTSTRAP_LIB or BOOTSTRAP_TEST_HOME is set (test mode)\n' "$1" >&2
+  return 1
+}
+
+# The account's home from the directory service, not from $HOME, which is
+# exactly what a test changes
+real_home() {
+  local user home
+  user=$(id -un) || return 1
+  home=$(dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: *//p')
+  if [[ -z $home && $user != *[!A-Za-z0-9._-]* ]]; then
+    # ~user expansion asks the password database; HOME plays no part in it
+    home=$(unset HOME && eval "printf '%s' ~$user")
+    [[ $home == "~$user" ]] && home=
+  fi
+  [[ -n $home ]] && printf '%s\n' "$home"
+}
+
+# A path as compared by the guard: symlinks resolved where it exists, no
+# trailing slash, lower case (the disk is case-insensitive)
+guard_path() {
+  local p=$1
+  [[ -d $p ]] && p=$(cd "$p" 2>/dev/null && pwd -P)
+  [[ $p == / ]] || p=${p%/}
+  printf '%s' "$p" | tr '[:upper:]' '[:lower:]'
+}
+
+# Whether steps may treat $1 as HOME in test mode: only when it's the test's
+# own home ($2), and neither the account's real home ($3) nor a directory
+# holding it. Takes all three as arguments, so a test can hand it the real home
+# as plain data. Anything unknown fails closed.
+test_home_ok() {
+  local home test_home real why=
+  home=$(guard_path "${1:-}") test_home=$(guard_path "${2:-}") real=$(guard_path "${3:-}")
+  if [[ -z $home || -z $test_home || -z $real ]]; then
+    why="HOME, BOOTSTRAP_TEST_HOME or the account's real home is unknown"
+  elif [[ $home != "$test_home" ]]; then
+    why="HOME ($1) isn't BOOTSTRAP_TEST_HOME ($2)"
+  elif [[ $home == / || $home == "$real" || $real == "$home"/* ]]; then
+    why="HOME ($1) is the account's real home or holds it"
+  fi
+  [[ -z $why ]] && return 0
+  printf 'bootstrap: refusing to touch HOME: %s\n' "$why" >&2
+  return 1
+}
+
+# Outside test mode, always true
+home_guard() {
+  test_mode || return 0
+  test_home_ok "${HOME:-}" "${BOOTSTRAP_TEST_HOME:-}" "$(real_home)"
+}
 
 # --- sudo ----------------------------------------------------------------------
 
@@ -390,6 +457,7 @@ step_dotfiles() {
 # the version that matches the repo. Password and log carry over.
 continue_from_clone() {
   local self
+  refuse_in_test_mode "continue from the clone" || return 1
   self=$(cd "$(dirname "${BASH_SOURCE[0]:-}")" 2>/dev/null && pwd -P)/$(basename "${BASH_SOURCE[0]:-bootstrap}")
   [[ $self == "$DOTFILES/scripts/bootstrap" ]] && return 0
   [[ -x $DOTFILES/scripts/bootstrap ]] || return 0
@@ -988,6 +1056,7 @@ usage() { sed -n '3,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 main() {
   local arg
+  refuse_in_test_mode "run" || return 1
   for arg in "$@"; do
     case $arg in
       --update) MODE=update ;;
@@ -1061,7 +1130,13 @@ main() {
   finish
 }
 
-# Sourced (to test a step), it only defines the functions. Piped into bash,
+# As a library (BOOTSTRAP_LIB=1, how scripts/test-bootstrap loads it) it only
+# defines the functions, however it was loaded: `bash -c 'source "$0"' file`
+# makes $0 and BASH_SOURCE the same, so no check of those can tell.
+if [[ -n ${BOOTSTRAP_LIB:-} ]]; then
+  return 0 2>/dev/null || exit 0
+fi
+# Sourced from a file without the flag it also stops here; piped into bash,
 # BASH_SOURCE is empty and it runs.
 if [[ -n ${BASH_SOURCE[0]:-} && ${BASH_SOURCE[0]} != "$0" ]]; then
   return 0
