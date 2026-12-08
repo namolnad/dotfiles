@@ -67,9 +67,10 @@ unset _brew_prefix
 # guessing.
 
 # User-installed tools, ahead of Homebrew so a local build wins over a brewed
-# one of the same name; that holds only in shells that are neither login nor
-# interactive, as those put Homebrew back in front. Here rather than in
-# ~/.zshrc so agent shells and `ssh host 'cmd'` find them too.
+# one of the same name. Login and interactive shells put Homebrew back in
+# front later (~/.zprofile, env.zsh), and each re-asserts this entry after it,
+# so the order holds in every shell. Here rather than in ~/.zshrc so agent
+# shells and `ssh host 'cmd'` find them too.
 [[ -d $HOME/.local/bin ]] && path=("$HOME/.local/bin" $path)
 
 # vips.pc requires libarchive, which Homebrew installs keg-only, so pkg-config
