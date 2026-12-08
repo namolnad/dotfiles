@@ -516,23 +516,18 @@ step_stow() {
 # Turns on fetching github.com/pointfreeco with its own key (see
 # stow/config/.config/git/pointfreeco/gitconfig) on a Mac that has that key,
 # and off on one that doesn't: git's config includes the link, and skips it
-# while it doesn't exist. Xcode and xcodebuild resolve packages with their own
-# git, which reads none of git's config, unless IDEPackageSupportUseBuiltinSCM
-# is off, so it's turned off with the routing.
+# while it doesn't exist.
 POINTFREECO_KEY=$HOME/.ssh/pointfreeco_m4_ed25519
 step_pointfreeco_ssh() {
   local link=$HOME/.config/git/pointfreeco.gitconfig target=pointfreeco/gitconfig
   if [[ -f $POINTFREECO_KEY ]]; then
-    if [[ -L $link && $(readlink "$link") == "$target" &&
-      $(defaults read com.apple.dt.Xcode IDEPackageSupportUseBuiltinSCM 2>/dev/null) == 0 ]]; then
+    if [[ -L $link && $(readlink "$link") == "$target" ]]; then
       skip "on: ~/.config/git/pointfreeco.gitconfig links to $target"
       return 0
     fi
-    run ln -sfn "$target" "$link" &&
-      run defaults write com.apple.dt.Xcode IDEPackageSupportUseBuiltinSCM -bool NO
+    run ln -sfn "$target" "$link"
   elif [[ -L $link ]]; then
-    run rm "$link" || return 1
-    run defaults delete com.apple.dt.Xcode IDEPackageSupportUseBuiltinSCM 2>/dev/null || :
+    run rm "$link"
   else
     skip "this Mac has no $POINTFREECO_KEY"
   fi

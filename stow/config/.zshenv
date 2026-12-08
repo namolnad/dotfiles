@@ -81,10 +81,10 @@ if [[ -n ${HOMEBREW_PREFIX-} && -d ${HOMEBREW_PREFIX-}/opt/libarchive/lib/pkgcon
 fi
 
 # Where pointfreeco routing is on (scripts/bootstrap made this link), point
-# GIT_SSH_COMMAND at its ssh wrapper too, not only core.sshCommand. SwiftPM,
-# and xcodebuild with system git, run git with their own plain ssh in
-# GIT_SSH_COMMAND unless the variable is already set, and git prefers the
-# variable over core.sshCommand, so without this they bypass the wrapper. The
+# GIT_SSH_COMMAND at its ssh wrapper too, not only core.sshCommand. SwiftPM
+# runs git with its own plain ssh in GIT_SSH_COMMAND unless the variable is
+# already set, and git prefers the variable over core.sshCommand, so without
+# this it bypasses the wrapper. The
 # wrapper passes other hosts through unchanged. A value already in the
 # environment is left alone. See docs/pointfreeco-ssh.md.
 if [[ -z ${GIT_SSH_COMMAND-} && -e $HOME/.config/git/pointfreeco.gitconfig ]]; then
