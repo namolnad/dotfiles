@@ -26,28 +26,22 @@ nothing else to pointfreeco.
   published keys from `https://api.github.com/meta`.
 - It's off until `scripts/bootstrap` (step "pointfreeco over its own SSH key")
   finds the key and links `~/.config/git/pointfreeco.gitconfig`, which git's
-  config includes and skips while it's missing. The same step turns
-  `IDEPackageSupportUseBuiltinSCM` off, so Xcode and xcodebuild resolve packages
-  with system git and therefore with these rules. Without the key the step does
-  nothing, and if the key goes away it removes the link and that setting.
+  config includes and skips while it's missing. Without the key the step does
+  nothing, and if the key goes away it removes the link.
 - `stow/config/.zshenv` also exports `GIT_SSH_COMMAND=~/.config/git/pointfreeco/ssh`
   when the `~/.config/git/pointfreeco.gitconfig` link exists and the variable
-  isn't already set. SwiftPM (`swift package resolve`, and xcodebuild with
-  system git) runs git with its own `GIT_SSH_COMMAND='ssh -oBatchMode=yes'`
-  unless one is already set, and git prefers that variable over
-  `core.sshCommand`, so without the export they bypass the wrapper and fail on
-  the unknown host `github-pointfreeco`. `core.sshCommand` stays for git run
-  outside zsh. Two consequences: on a Mac with the routing on, the variable
-  overrides any per-repo `core.sshCommand`; and Xcode launched from the Dock
-  doesn't get it (it isn't started from zsh), so fetching TCA26 from the Xcode
-  GUI fails, while agents running xcodebuild from a shell work. No LaunchAgent
-  sets it for GUI apps.
-- That Xcode setting applies to every Xcode project on the Mac, not only the
-  ones using pointfreeco: they all resolve packages with system git, so Xcode's
-  Accounts https credentials no longer apply and `.gitconfig.private`'s
-  rewrites do. Acceptable while Xcode on the M4 is used mainly by agents with
-  xcodebuild. Undo with `defaults delete com.apple.dt.Xcode IDEPackageSupportUseBuiltinSCM`;
-  the bootstrap step also deletes it when the key is gone.
+  isn't already set. SwiftPM (`swift package resolve`) runs git with its own
+  `GIT_SSH_COMMAND='ssh -oBatchMode=yes'` unless one is already set, and git
+  prefers that variable over `core.sshCommand`, so without the export it
+  bypasses the wrapper and fails on the unknown host `github-pointfreeco`.
+  `core.sshCommand` stays for git run outside zsh. On a Mac with the routing
+  on, the variable overrides any per-repo `core.sshCommand`.
+- xcodebuild's package fetch goes through neither git's config nor the
+  wrapper, and Xcode launched from the Dock is in the same position. So run
+  `swift package resolve` in the package's directory first, whenever TCA26's
+  pin changes and on a fresh machine: it fills SwiftPM's shared cache
+  (`~/Library/Caches/org.swift.swiftpm`), and xcodebuild then resolves TCA26
+  from there.
 
 ## Checking it
 
@@ -64,9 +58,6 @@ GIT_SSH_COMMAND= git -c core.sshCommand='~/.config/git/pointfreeco/ssh -v' \
 The last should read only `pointfreeco/ssh_config` and offer only
 `pointfreeco_m4_ed25519`. The same with `git@github.com:apple/swift-collections`
 should read `~/.ssh/config` and never mention that key.
-
-For xcodebuild, `-scmProvider system` forces system git whatever the Xcode
-setting is.
 
 A push through the alias must be refused by the wrapper, with no ssh output:
 
