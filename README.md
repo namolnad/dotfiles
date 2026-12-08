@@ -60,14 +60,18 @@ never format on save for these.
 ## Herdr
 
 `~/.config/herdr-app` is a real folder holding Herdr's own state; the files
-of yours under `stow/config/.config/herdr-app` (`keys.json`, `settings.json`,
-the Cockpit layout and the `cockpit-*` mods) are linked into it one by one.
+of yours under `stow/config/.config/herdr-app` (`keys.json` and
+`settings.json`) are linked into it one by one.
 Herdr picks up an edit made through one of those links after a few seconds,
 not instantly, because it watches the folder and not the link's target; a
 `touch -h <link>` or a restart applies it at once. Herdr writes
 `settings.json` through its link, so that change shows up in this checkout:
 `make update` still fast-forwards past it, and names the file if
 `origin/main` changed it too.
+
+`layouts/cockpit.json`, the `cockpit-*` mods and `mods/inbox-opener` are owned
+by namolnad/control (`bin/cockpit`, `bin/install`), not dotfiles: bootstrap's
+`STOW_IGNORED` keeps stow from linking them even if a copy lands here.
 
 ## iTerm customizations
 
