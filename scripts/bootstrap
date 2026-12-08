@@ -50,6 +50,16 @@ STOW_FOLDED=(
   .config/scripts
 )
 
+# Paths in stow/config, relative to it, that stow never links, as extended
+# regexes matched against the whole path: namolnad/control's bin/cockpit and
+# bin/install write these on every viewer Mac, so a link would put those writes
+# into this checkout
+STOW_IGNORED=(
+  '\.config/herdr-app/layouts/cockpit\.json'
+  '\.config/herdr-app/mods/cockpit-[^/]+'
+  '\.config/herdr-app/mods/inbox-opener'
+)
+
 LOGIN_ITEMS=(
   /Applications/AeroSpace.app
   /Applications/Rocket.app
@@ -535,7 +545,23 @@ step_zsh_plugins() {
   return "$failed"
 }
 
-stow_config() { stow --dir="$DOTFILES/stow" --target="$HOME" --ignore='\.DS_Store' "$@" config; }
+# stow matches each --ignore against the end of a path relative to ~, so each
+# of STOW_IGNORED is anchored at the start to match only the whole path
+stow_config() {
+  local re
+  local -a ignore=(--ignore='\.DS_Store')
+  for re in "${STOW_IGNORED[@]}"; do ignore+=(--ignore="^$re"); done
+  stow --dir="$DOTFILES/stow" --target="$HOME" "${ignore[@]}" "$@" config
+}
+
+# Whether $1, a path relative to stow/config, is one of STOW_IGNORED or inside one
+stow_ignored() {
+  local re
+  for re in "${STOW_IGNORED[@]}"; do
+    [[ $1 =~ ^$re(/|$) ]] && return 0
+  done
+  return 1
+}
 
 # What stow would refuse to replace: plain files, and links it didn't make
 stow_conflicts() {
@@ -579,6 +605,7 @@ step_stow() {
   # fold. ~/.oh-my-zsh comes from its installer, an earlier step.
   while IFS= read -r rel; do
     stow_folded "$rel" && continue
+    stow_ignored "$rel" && continue
     [[ ($rel == .oh-my-zsh || $rel == .oh-my-zsh/*) && ! -d $HOME/.oh-my-zsh ]] && continue
     if [[ -L $HOME/$rel ]]; then
       [[ $(cd "$HOME/$rel" 2>/dev/null && pwd -P) == "$pkg/$rel" ]] || continue
