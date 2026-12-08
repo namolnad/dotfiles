@@ -1,0 +1,94 @@
+#!/bin/bash
+#
+# Checks which remote commands the pointfreeco ssh wrapper lets through to the
+# alias host, and that other hosts pass through untouched. Runs a copy of the
+# wrapper whose ssh binaries are stubs that print their arguments, so nothing
+# connects.
+
+set -u
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+wrapper=$repo/stow/config/.config/git/pointfreeco/ssh
+
+tmp=$(mktemp -d)
+trap 'rm -rf "${tmp:?}"' EXIT
+
+cat >"$tmp/stub-ssh" <<'EOF'
+#!/bin/bash
+printf 'STUB'
+printf ' [%s]' "$@"
+printf '\n'
+EOF
+chmod +x "$tmp/stub-ssh"
+mkdir "$tmp/bin"
+ln -s "$tmp/stub-ssh" "$tmp/bin/ssh"
+sed "s#/usr/bin/ssh#$tmp/stub-ssh#" "$wrapper" >"$tmp/ssh"
+chmod +x "$tmp/ssh"
+
+failures=0
+
+# expect allow|refuse ARGS...: runs the wrapper as git would and checks whether
+# it reached the stub.
+expect() {
+  local want=$1 out status
+  shift
+  out=$(PATH="$tmp/bin:$PATH" "$tmp/ssh" "$@" 2>&1)
+  status=$?
+  local got=refuse
+  [[ $status == 0 && $out == STUB* ]] && got=allow
+  if [[ $got == "$want" ]]; then
+    printf 'ok    %-6s %s\n' "$want" "$out"
+  else
+    printf 'FAIL  want %-6s got %-6s args: %q -> %s\n' "$want" "$got" "$*" "$out"
+    failures=$((failures + 1))
+  fi
+}
+
+A=git@github-pointfreeco
+G=(-o SendEnv=GIT_PROTOCOL)
+
+expect allow "${G[@]}" $A "git-upload-pack '/pointfreeco/TCA26.git'"
+expect allow "${G[@]}" $A "git-upload-pack 'pointfreeco/TCA26.git'"
+expect allow "${G[@]}" $A "git-upload-pack 'pointfreeco/TCA26'"
+expect allow "${G[@]}" $A "git upload-pack '/pointfreeco/TCA26.git'"
+expect allow "${G[@]}" $A 'git-upload-pack "/pointfreeco/TCA26.git"'
+expect allow "${G[@]}" $A 'git-upload-pack /pointfreeco/swift-case-paths.git'
+expect allow -4 -p 22 "${G[@]}" $A "git-upload-pack '/pointfreeco/TCA26.git'"
+expect allow -- $A "git-upload-pack '/pointfreeco/TCA26.git'"
+expect allow github-pointfreeco "git-upload-pack '/pointfreeco/TCA26.git'"
+
+expect refuse "${G[@]}" $A "git-receive-pack '/pointfreeco/TCA26.git'"
+expect refuse "${G[@]}" $A "git receive-pack '/pointfreeco/TCA26.git'"
+expect refuse "${G[@]}" $A "git-upload-archive '/pointfreeco/TCA26.git'"
+expect refuse "${G[@]}" $A "git-lfs-authenticate pointfreeco/TCA26.git download"
+expect refuse "${G[@]}" $A "git-upload-pack '/namolnad/dotfiles.git'"
+expect refuse "${G[@]}" $A "git-upload-pack 'namolnad/dotfiles.git'"
+expect refuse "${G[@]}" $A "git-upload-pack '/pointfreeco/../namolnad/dotfiles.git'"
+expect refuse "${G[@]}" $A "git-upload-pack '/pointfreeco/..'"
+expect refuse "${G[@]}" $A "git-upload-pack '/pointfreeco/TCA26/../../namolnad/x.git'"
+expect refuse "${G[@]}" $A "git-upload-pack '/pointfreeco/'"
+expect refuse "${G[@]}" $A "git-upload-pack '/pointfreeco/a/b.git'"
+expect refuse "${G[@]}" $A "git-upload-pack '/pointfreecox/TCA26.git'"
+expect refuse "${G[@]}" $A "git-upload-pack '//pointfreeco/TCA26.git'"
+expect refuse "${G[@]}" $A "git-upload-pack '/pointfreeco/TCA26.git'; git-receive-pack '/namolnad/x.git'"
+expect refuse "${G[@]}" $A "git-upload-pack '/pointfreeco/TCA26.git' '/namolnad/x.git'"
+expect refuse "${G[@]}" $A "git-upload-pack '/pointfreeco/TCA26.git'\\''x'"
+expect refuse "${G[@]}" $A "git-upload-pack \"/pointfreeco/\$(id).git\""
+expect refuse "${G[@]}" $A "git-upload-pack  '/pointfreeco/TCA26.git'"
+expect refuse "${G[@]}" $A "git-upload-pack"
+expect refuse "${G[@]}" $A ""
+expect refuse "${G[@]}" $A
+expect refuse -G $A
+expect refuse "${G[@]}" $A -oProxyCommand=x "git-upload-pack '/pointfreeco/TCA26.git'"
+expect refuse "${G[@]}" $A git-upload-pack "'/pointfreeco/TCA26.git'"
+
+# Other hosts: the stub ssh on PATH must see exactly the given arguments.
+expect allow "${G[@]}" git@github.com "git-receive-pack 'namolnad/dotfiles.git'"
+expect allow -G git@github.com
+expect allow git@github-pointfreeco.example "git-receive-pack 'namolnad/x.git'"
+
+if ((failures)); then
+  echo "$failures failed"
+  exit 1
+fi
+echo "all passed"

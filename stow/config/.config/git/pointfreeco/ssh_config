@@ -1,0 +1,27 @@
+# The only ssh config used for github.com/pointfreeco: the ssh wrapper beside
+# this file passes it with -F, so neither ~/.ssh/config nor /etc/ssh/ssh_config
+# applies. It offers exactly one key and nothing from an agent or the keychain.
+# The wrapper also passes UserKnownHostsFile, the known_hosts file beside this
+# one, since a path in here can't be relative to this file.
+
+Host github-pointfreeco
+  HostName github.com
+  User git
+  HostKeyAlias github.com
+  IdentityFile ~/.ssh/pointfreeco_m4_ed25519
+  IdentitiesOnly yes
+  IdentityAgent none
+  PKCS11Provider none
+  CertificateFile none
+  PubkeyAuthentication yes
+  PasswordAuthentication no
+  KbdInteractiveAuthentication no
+  HostbasedAuthentication no
+  GSSAPIAuthentication no
+  BatchMode yes
+  StrictHostKeyChecking yes
+  GlobalKnownHostsFile /dev/null
+  # The known_hosts file is in the repo: never written by ssh
+  UpdateHostKeys no
+  ForwardAgent no
+  ClearAllForwardings yes
