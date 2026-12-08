@@ -5,16 +5,52 @@
 # command. For the alias host github-pointfreeco it runs ssh with only the
 # ssh_config and known_hosts beside this file; for every other host it runs
 # ssh with exactly the arguments it was given, as git would without it.
+#
+# The alias carries a key that authenticates as Dan's whole GitHub account, and
+# any URL can name the alias directly (a dependency, a submodule, a remote), not
+# only the ones gitconfig rewrites. So for the alias only a fetch of a
+# pointfreeco repo goes through; anything else is refused before ssh starts.
 
 set -u
 
 dir=$(dirname "$0")
 
+# Succeeds if $1, the remote command git asks the alias to run, is
+# git-upload-pack (fetch, ls-remote) of one repo under pointfreeco/. On refusal
+# prints the reason on stdout.
+pointfreeco_command_allowed() {
+  local cmd=$1 path
+  # git quotes the path in single quotes; older forms use "git upload-pack"
+  # and other clients double quotes or none. The path itself may hold only
+  # characters that need no quoting, so no quoting form can smuggle more in.
+  local re="^git[- ]upload-pack ('([^']*)'|\"([^\"]*)\"|([^'\" ]*))\$"
+  if [[ -z $cmd ]]; then
+    echo "no remote command"
+    return 1
+  fi
+  if ! [[ $cmd =~ $re ]]; then
+    echo "only git-upload-pack (fetch) is allowed, not: $cmd"
+    return 1
+  fi
+  path=${BASH_REMATCH[2]}${BASH_REMATCH[3]}${BASH_REMATCH[4]}
+  if [[ $path == *..* ]]; then
+    echo "path traversal in $path"
+    return 1
+  fi
+  if ! [[ $path =~ ^/?pointfreeco/[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]; then
+    echo "only a repo under pointfreeco/ is allowed, not: $path"
+    return 1
+  fi
+}
+
 # The destination is the first argument that is neither an option nor an
 # option's value; these are the ssh options that take a value.
 host=
+host_index=0
 skip=0
+i=0
 for arg in "$@"; do
+  i=$((i + 1))
   if ((skip)); then
     skip=0
     continue
@@ -25,12 +61,28 @@ for arg in "$@"; do
     -*) ;;
     *)
       host=${arg#*@}
+      host_index=$i
       break
       ;;
   esac
 done
 
 if [[ $host == github-pointfreeco ]]; then
+  # git passes the remote command as one argument after the host. Requiring
+  # exactly one keeps ssh from reading options after the host, and makes the
+  # checked string the whole command ssh sends.
+  if (($# == host_index)); then
+    echo "pointfreeco/ssh: refused github-pointfreeco: no remote command (only git-upload-pack of a pointfreeco repo is allowed)" >&2
+    exit 1
+  fi
+  if (($# != host_index + 1)); then
+    echo "pointfreeco/ssh: refused github-pointfreeco: expected one remote command after the host, got $(($# - host_index)) arguments" >&2
+    exit 1
+  fi
+  if ! reason=$(pointfreeco_command_allowed "${!#}"); then
+    echo "pointfreeco/ssh: refused github-pointfreeco: $reason" >&2
+    exit 1
+  fi
   exec /usr/bin/ssh -F "$dir/ssh_config" -o UserKnownHostsFile="$dir/known_hosts" "$@"
 fi
 exec ssh "$@"
