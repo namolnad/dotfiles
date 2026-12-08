@@ -86,15 +86,34 @@ exit 97
 EOF
 chmod +x "$stubs/_stub"
 for cmd in "${STUBBED[@]}"; do ln -s _stub "$stubs/$cmd"; done
-cat >"$stubs/git" <<EOF
-#!/bin/bash
-for arg in "\$@"; do
-  case " ${GIT_NETWORK[*]} " in
-    *" \$arg "*) exec "$stubs/_stub" "\$@" ;;
+# One exception: `git [-C dir] fetch ...` in a repo whose origin is a path
+# inside the work directory, which the step_dotfiles cases make. It runs with
+# every transport but local files turned off, so it can't reach the network.
+{
+  printf '#!/bin/bash\nwork=%q stub=%q network=%q\n' "$work" "$stubs/_stub" " ${GIT_NETWORK[*]} "
+  cat <<'EOF'
+local_fetch() {
+  local arg prev= dir=. url
+  for arg in "$@"; do
+    [[ $prev == -C ]] && dir=$arg
+    prev=$arg
+  done
+  url=$(/usr/bin/git -C "$dir" remote get-url origin 2>/dev/null) || return 1
+  [[ $url == "$work"/* && $url != *..* ]]
+}
+for arg in "$@"; do
+  case $network in
+    *" $arg "*)
+      if [[ $arg == fetch ]] && local_fetch "$@"; then
+        exec /usr/bin/git -c protocol.allow=never -c protocol.file.allow=always "$@"
+      fi
+      exec "$stub" "$@"
+      ;;
   esac
 done
-exec /usr/bin/git "\$@"
+exec /usr/bin/git "$@"
 EOF
+} >"$stubs/git"
 chmod +x "$stubs/git"
 # stow only writes under its --target, the test HOME
 real_stow=$(command -v stow) && ln -s "$real_stow" "$stubs/stow"
@@ -138,6 +157,12 @@ check() {
 }
 
 no_stub_calls() { [[ ! -s $stub_log ]]; }
+
+# A link at $1 that resolves to the file $2
+links_to() { [[ -L $1 && $(readlink -f "$1") == "$2" ]]; }
+
+# A plain file at $1 holding exactly $2
+plain_file_holding() { [[ -f $1 && ! -L $1 && $(cat "$1") == "$2" ]]; }
 
 # Every link under $1 resolves to a file inside $2
 links_point_into() {
@@ -304,6 +329,298 @@ case_stow_moves_plain_file_aside() {
   case_failed=$?
 }
 
+# Puts copies of the files namolnad/control owns into the test's copy of the
+# package, so a case can show stow ignores them even when they're there
+add_control_files_to_package() {
+  local repo=$dotfiles/stow/config/.config/herdr-app m
+  mkdir -p "$repo/layouts" "$repo/mods/inbox-opener" &&
+    echo package-cockpit >"$repo/layouts/cockpit.json" &&
+    echo package-opener >"$repo/mods/inbox-opener/main.js" || return 1
+  for m in inbox title views; do
+    mkdir -p "$repo/mods/cockpit-$m" && echo "package-$m" >"$repo/mods/cockpit-$m/main.js" || return 1
+  done
+}
+
+# Takes those copies out again: every case shares the package copy
+remove_control_files_from_package() {
+  local repo=$dotfiles/stow/config/.config/herdr-app
+  rm -rf "${repo:?}/layouts" "${repo:?}/mods"
+}
+
+# Herdr's folder already exists in ~ as a real directory full of its own
+# state: stow links Dan's files into it one by one, sets aside the two that
+# Herdr wrote first, and leaves Herdr's state where it is, out of the repo.
+# The files namolnad/control writes there stay as they are, unlinked, even with
+# copies of them in the package. Runs inside in_bootstrap.
+stow_herdr_existing_folder_body() {
+  local h=$HOME/.config/herdr-app repo=$dotfiles/stow/config/.config/herdr-app f
+  mkdir -p "$h/data/agents" "$h/layouts" "$h/mods/agents"
+  echo '{"global": {}}' >"$h/keys.json"
+  printf '{\n  "zoom": 1\n}\n' >"$h/settings.json"
+  echo view >"$h/view.json"
+  echo agents >"$h/data/agents/store.json"
+  echo stock-main >"$h/layouts/main.json"
+  echo shipped-js >"$h/mods/agents/main.js"
+  echo shipped-mod >"$h/mods/agents/mod.json"
+  mkdir -p "$h/mods/cockpit-inbox" "$h/mods/inbox-opener"
+  echo control-cockpit >"$h/layouts/cockpit.json"
+  echo control-inbox >"$h/mods/cockpit-inbox/main.js"
+  echo control-opener >"$h/mods/inbox-opener/main.js"
+  add_control_files_to_package || return 1
+  step "Dotfiles into ~" step_stow >"$work/stow.out" 2>&1
+  check "the step succeeded" eval '! last_step_failed'
+  check "the herdr-app folder in ~ is still a real directory" eval '[[ -d $h && ! -L $h ]]'
+  check "layouts and mods are real directories" eval '[[ -d $h/layouts && ! -L $h/layouts && -d $h/mods && ! -L $h/mods ]]'
+  for f in keys.json settings.json; do
+    check "$f is linked per file" links_to "$h/$f" "$repo/$f"
+  done
+  check "control's cockpit.json untouched" plain_file_holding "$h/layouts/cockpit.json" control-cockpit
+  check "control's cockpit-inbox mod untouched" plain_file_holding "$h/mods/cockpit-inbox/main.js" control-inbox
+  check "control's inbox-opener mod untouched" plain_file_holding "$h/mods/inbox-opener/main.js" control-opener
+  check "control's mod folders are real directories" eval '[[ -d $h/mods/cockpit-inbox && ! -L $h/mods/cockpit-inbox && -d $h/mods/inbox-opener && ! -L $h/mods/inbox-opener ]]'
+  check "nothing of control's set aside" eval '! compgen -G "$h/layouts/cockpit.json.pre-dotfiles-*" >/dev/null && ! compgen -G "$h/mods/*/main.js.pre-dotfiles-*" >/dev/null'
+  check "the package's other cockpit mods not linked" eval '[[ ! -e $h/mods/cockpit-title && ! -e $h/mods/cockpit-views ]]'
+  check "the old keys.json is set aside" eval 'grep -qxF "{\"global\": {}}" "$h"/keys.json.pre-dotfiles-*'
+  check "the old-format settings.json is set aside" eval 'grep -qE "\"zoom\": 1$" "$h"/settings.json.pre-dotfiles-*'
+  check "view.json untouched" plain_file_holding "$h/view.json" view
+  check "data/ untouched" plain_file_holding "$h/data/agents/store.json" agents
+  check "the shipped main layout untouched" plain_file_holding "$h/layouts/main.json" stock-main
+  check "the shipped agents mod untouched" eval 'plain_file_holding "$h/mods/agents/main.js" shipped-js && plain_file_holding "$h/mods/agents/mod.json" shipped-mod'
+  check "none of Herdr's state went into the repo copy" eval '[[ ! -e $repo/view.json && ! -e $repo/data && ! -e $repo/layouts/main.json && ! -e $repo/mods/agents ]]'
+  check "every link points into the stow tree" links_point_into "$HOME" "$dotfiles/stow"
+  check "no stubbed command called" no_stub_calls
+  remove_control_files_from_package
+  [[ $case_failed == 0 ]] || sed 's/^/      /' "$work/stow.out"
+  return "$case_failed"
+}
+
+case_stow_herdr_existing_folder() {
+  [[ -n $real_stow ]] || {
+    printf '    SKIP  stow isn'"'"'t installed\n'
+    return 0
+  }
+  in_bootstrap stow_herdr_existing_folder_body
+  case_failed=$?
+}
+
+# An empty HOME gets Rex's config, Herdr's core templates and Herdr's files as
+# links, and none of the files namolnad/control owns, even with copies of them
+# in the package. Runs inside in_bootstrap.
+stow_empty_home_herdr_rex_body() {
+  local c=$dotfiles/stow/config/.config t
+  add_control_files_to_package || return 1
+  step "Dotfiles into ~" step_stow >"$work/stow.out" 2>&1
+  check "the step succeeded" eval '! last_step_failed'
+  check "rex/init.lua is linked" links_to "$HOME/.config/rex/init.lua" "$c/rex/init.lua"
+  for t in lead reviewer worker; do
+    check "herdr-core/templates/$t.md is linked" links_to "$HOME/.config/herdr-core/templates/$t.md" "$c/herdr-core/templates/$t.md"
+  done
+  check "the herdr-app folder in ~ is a real directory" eval '[[ -d $HOME/.config/herdr-app && ! -L $HOME/.config/herdr-app ]]'
+  check "herdr-app/keys.json is linked" links_to "$HOME/.config/herdr-app/keys.json" "$c/herdr-app/keys.json"
+  check "nothing of control's in ~" eval '[[ ! -e $HOME/.config/herdr-app/layouts/cockpit.json && ! -L $HOME/.config/herdr-app/layouts/cockpit.json ]] && ! compgen -G "$HOME/.config/herdr-app/mods/cockpit-*" >/dev/null && [[ ! -e $HOME/.config/herdr-app/mods/inbox-opener ]]'
+  check "the herdr-app mods folder isn't one link into the repo" test ! -L "$HOME/.config/herdr-app/mods"
+  check "every link points into the stow tree" links_point_into "$HOME" "$dotfiles/stow"
+  check "no stubbed command called" no_stub_calls
+  remove_control_files_from_package
+  [[ $case_failed == 0 ]] || sed 's/^/      /' "$work/stow.out"
+  return "$case_failed"
+}
+
+case_stow_empty_home_herdr_rex() {
+  [[ -n $real_stow ]] || {
+    printf '    SKIP  stow isn'"'"'t installed\n'
+    return 0
+  }
+  in_bootstrap stow_empty_home_herdr_rex_body
+  case_failed=$?
+}
+
+# --- step_dotfiles: a local bare origin, an upstream clone that pushes to it,
+# and the checkout bootstrap updates, all inside the work directory
+
+# git for setting up those repos, with no global or system config (no signing,
+# no hooks) and only local transports
+g() {
+  env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid \
+    GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid \
+    /usr/bin/git -c protocol.allow=never -c protocol.file.allow=always \
+    -c commit.gpgsign=false -c init.defaultBranch=main "$@"
+}
+
+# Sets dot_origin, dot_up (where upstream commits are made) and dot_clone (the
+# checkout under test), all on main at the same commit
+dot_setup() {
+  local base
+  base=$(mktemp -d "$work/dot.XXXXXX") || die "mktemp failed"
+  dot_origin=$base/origin.git dot_up=$base/up dot_clone=$base/clone
+  g init -q --bare "$dot_origin" &&
+    g init -q "$dot_up" &&
+    mkdir -p "$dot_up/herdr" &&
+    echo a >"$dot_up/a.txt" &&
+    echo settings-1 >"$dot_up/herdr/settings.json" &&
+    echo keys-1 >"$dot_up/herdr/keys.json" &&
+    g -C "$dot_up" add -A && g -C "$dot_up" commit -qm init &&
+    g -C "$dot_up" remote add origin "$dot_origin" &&
+    g -C "$dot_up" push -q origin main &&
+    g clone -q "$dot_origin" "$dot_clone" || die "couldn't set up the test repos"
+}
+
+# Commits $2 into the file $1 upstream and pushes it to origin
+dot_upstream() {
+  echo "$2" >"$dot_up/$1" && g -C "$dot_up" commit -qam "up $1" && g -C "$dot_up" push -q origin main ||
+    die "couldn't commit upstream"
+}
+
+# Runs inside in_bootstrap: step_dotfiles on dot_clone, its summary line and
+# notes saved for dot_run
+dot_run_body() {
+  DOTFILES=$dot_clone
+  step "Dotfiles repo" step_dotfiles >"$work/dot.out" 2>&1
+  printf '%s\n' "${RESULTS[${#RESULTS[@]} - 1]}" >"$work/dot.result"
+  printf '%s\n' ${NOTES[@]+"${NOTES[@]}"} >"$work/dot.notes"
+}
+
+# Runs step_dotfiles on dot_clone; leaves its status in dot_status, its
+# output in dot_out and its summary notes in dot_notes
+dot_run() {
+  local res
+  in_bootstrap dot_run_body
+  res=$(cat "$work/dot.result")
+  dot_status=${res%%|*}
+  dot_out=$(cat "$work/dot.out")
+  dot_notes=$(cat "$work/dot.notes")
+}
+
+dot_head() { g -C "$dot_clone" rev-parse HEAD; }
+dot_origin_main() { g -C "$dot_origin" rev-parse main; }
+dot_show_on_failure() {
+  [[ $case_failed == 0 ]] || printf '      %s\n' "status: $dot_status" "$dot_out" "notes: $dot_notes"
+}
+
+# The git stub runs a fetch only from an origin inside the work directory
+case_git_stub_fetch_only_local() {
+  dot_setup
+  g -C "$dot_clone" remote set-url origin https://example.invalid/x.git
+  check "a fetch from a remote origin is refused" eval '! PATH=$stubs:$PATH git -C "$dot_clone" fetch --quiet origin 2>/dev/null'
+  check "and logged as a stub call" eval '! no_stub_calls'
+  : >"$stub_log"
+  g -C "$dot_clone" remote set-url origin "$dot_origin"
+  check "a fetch from the local origin runs" eval 'PATH=$stubs:$PATH git -C "$dot_clone" fetch --quiet origin'
+  check "and isn't a stub call" no_stub_calls
+}
+
+case_dotfiles_clean_behind() {
+  dot_setup
+  dot_upstream a.txt a-2
+  dot_run
+  check "the step is ok" test "$dot_status" = ok
+  check "main fast-forwarded to origin/main" test "$(dot_head)" = "$(dot_origin_main)"
+  check "no stubbed command called" no_stub_calls
+  dot_show_on_failure
+}
+
+case_dotfiles_dirty_no_overlap_behind() {
+  dot_setup
+  echo settings-local >"$dot_clone/herdr/settings.json"
+  echo b >"$dot_clone/b.txt" && g -C "$dot_clone" add b.txt
+  dot_upstream a.txt a-2
+  dot_run
+  check "the step is ok" test "$dot_status" = ok
+  check "main fast-forwarded to origin/main" test "$(dot_head)" = "$(dot_origin_main)"
+  check "the upstream change arrived" plain_file_holding "$dot_clone/a.txt" a-2
+  check "the unstaged change is kept" plain_file_holding "$dot_clone/herdr/settings.json" settings-local
+  check "the staged new file is kept and staged" eval 'g -C "$dot_clone" diff --cached --name-only | grep -qx b.txt'
+  check "the kept changes are listed" eval 'grep -q "left as they are, uncommitted: .*herdr/settings.json" <<<"$dot_out"'
+  check "no stubbed command called" no_stub_calls
+  dot_show_on_failure
+}
+
+case_dotfiles_dirty_overlap_behind() {
+  local before
+  dot_setup
+  before=$(dot_head)
+  echo settings-local >"$dot_clone/herdr/settings.json"
+  dot_upstream herdr/settings.json settings-2
+  dot_run
+  check "the step is skipped" test "$dot_status" = skipped
+  check "main didn't move" test "$(dot_head)" = "$before"
+  check "the local change is kept" plain_file_holding "$dot_clone/herdr/settings.json" settings-local
+  check "the output names the file and the fix" eval 'grep -q "herdr/settings.json: carry the change to a PR worktree, or drop it: git -C .* restore --staged --worktree -- herdr/settings.json" <<<"$dot_out"'
+  check "a summary note names the file" eval 'grep -q "herdr/settings.json is changed in" <<<"$dot_notes"'
+  check "no stubbed command called" no_stub_calls
+  dot_show_on_failure
+}
+
+case_dotfiles_deleted_tracked_file() {
+  local before
+  dot_setup
+  rm "$dot_clone/herdr/keys.json"
+  dot_upstream a.txt a-2
+  dot_run
+  check "no overlap: the step is ok" test "$dot_status" = ok
+  check "no overlap: main fast-forwarded" test "$(dot_head)" = "$(dot_origin_main)"
+  check "no overlap: the deletion is kept" test ! -e "$dot_clone/herdr/keys.json"
+  check "no overlap: no stubbed command called" no_stub_calls
+  dot_show_on_failure
+
+  dot_setup
+  before=$(dot_head)
+  rm "$dot_clone/herdr/keys.json"
+  dot_upstream herdr/keys.json keys-2
+  dot_run
+  check "upstream changed it: the step is skipped" test "$dot_status" = skipped
+  check "upstream changed it: main didn't move" test "$(dot_head)" = "$before"
+  check "upstream changed it: the deletion is kept" test ! -e "$dot_clone/herdr/keys.json"
+  check "upstream changed it: the file is named" eval 'grep -q "herdr/keys.json: carry the change" <<<"$dot_out"'
+  check "upstream changed it: no stubbed command called" no_stub_calls
+  dot_show_on_failure
+}
+
+case_dotfiles_up_to_date() {
+  local before
+  dot_setup
+  before=$(dot_head)
+  echo settings-local >"$dot_clone/herdr/settings.json"
+  dot_run
+  check "the step is ok" test "$dot_status" = ok
+  check "it says up to date" eval 'grep -q "up to date" <<<"$dot_out"'
+  check "main didn't move" test "$(dot_head)" = "$before"
+  check "the local change is kept" plain_file_holding "$dot_clone/herdr/settings.json" settings-local
+  check "no stubbed command called" no_stub_calls
+  dot_show_on_failure
+}
+
+case_dotfiles_not_on_main() {
+  local before
+  dot_setup
+  g -C "$dot_clone" switch -q -c topic
+  before=$(dot_head)
+  dot_upstream a.txt a-2
+  dot_run
+  check "the step is skipped" test "$dot_status" = skipped
+  check "it names the branch" eval 'grep -q "on topic, not main" <<<"$dot_out"'
+  check "HEAD didn't move" test "$(dot_head)" = "$before"
+  check "still on topic" test "$(g -C "$dot_clone" symbolic-ref --short HEAD)" = topic
+  check "no stubbed command called" no_stub_calls
+  dot_show_on_failure
+}
+
+case_dotfiles_diverged() {
+  local before
+  dot_setup
+  echo local >"$dot_clone/c.txt" && g -C "$dot_clone" add c.txt && g -C "$dot_clone" commit -qm local
+  before=$(dot_head)
+  dot_upstream a.txt a-2
+  dot_run
+  check "the step is skipped" test "$dot_status" = skipped
+  check "it says diverged" eval 'grep -q diverged <<<"$dot_out"'
+  check "a summary note says so" eval 'grep -q diverged <<<"$dot_notes"'
+  check "main didn't move" test "$(dot_head)" = "$before"
+  check "no stubbed command called" no_stub_calls
+  dot_show_on_failure
+}
+
 CASES=(
   harness_guard
   lib_flag_under_bash_c
@@ -313,6 +630,16 @@ CASES=(
   continue_from_clone_never_execs
   stow_empty_home
   stow_moves_plain_file_aside
+  stow_herdr_existing_folder
+  stow_empty_home_herdr_rex
+  git_stub_fetch_only_local
+  dotfiles_clean_behind
+  dotfiles_dirty_no_overlap_behind
+  dotfiles_dirty_overlap_behind
+  dotfiles_deleted_tracked_file
+  dotfiles_up_to_date
+  dotfiles_not_on_main
+  dotfiles_diverged
 )
 
 # --- run -----------------------------------------------------------------------
