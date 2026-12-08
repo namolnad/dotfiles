@@ -425,32 +425,60 @@ step_homebrew() {
 }
 
 step_dotfiles() {
-  local branch
+  local branch file
+  local -a dirty=() incoming=() blocking=()
   if [[ ! -d $DOTFILES/.git ]]; then
     run mkdir -p "$(dirname "$DOTFILES")"
     run git clone --quiet "$DOTFILES_REPO" "$DOTFILES" </dev/null
     return
   fi
-  # Other work may be in progress in this checkout, so only a clean main
-  # that's behind origin moves
+  # Other work may be in progress in this checkout, so only main moves, and
+  # only by a fast-forward that leaves every local change as it is
   branch=$(git -C "$DOTFILES" symbolic-ref --short -q HEAD)
   if [[ $branch != main ]]; then
     skip "the checkout is on ${branch:-a detached HEAD}, not main"
     return 0
   fi
-  if [[ -n $(git -C "$DOTFILES" status --porcelain --untracked-files=no) ]]; then
-    skip "uncommitted changes in $DOTFILES"
-    return 0
-  fi
   run git -C "$DOTFILES" fetch --quiet origin </dev/null || return 1
+  # Tracked files changed here, staged or not, deletions included: an app
+  # writes through a link into its tracked config (Herdr's settings.json), so
+  # main is often dirty in files origin/main never touches
+  while IFS= read -r -d '' file; do dirty+=("$file"); done \
+    < <(git -C "$DOTFILES" diff -z --name-only --no-renames HEAD)
   if git -C "$DOTFILES" merge-base --is-ancestor origin/main HEAD; then
     detail "up to date"
   elif git -C "$DOTFILES" merge-base --is-ancestor HEAD origin/main; then
-    run git -C "$DOTFILES" merge --ff-only --quiet origin/main
+    while IFS= read -r -d '' file; do incoming+=("$file"); done \
+      < <(git -C "$DOTFILES" diff -z --name-only --no-renames HEAD origin/main)
+    for file in ${dirty[@]+"${dirty[@]}"}; do
+      in_list "$file" ${incoming[@]+"${incoming[@]}"} && blocking+=("$file")
+    done
+    if ((${#blocking[@]})); then
+      skip "local changes to files origin/main also changes"
+      for file in "${blocking[@]}"; do
+        detail "$file: carry the change to a PR worktree, or drop it: git -C $DOTFILES restore --staged --worktree -- $file"
+        note "dotfiles not updated: $file is changed in $DOTFILES and on origin/main; carry the change to a PR worktree, or drop it: git -C $DOTFILES restore --staged --worktree -- $file"
+      done
+      return 0
+    fi
+    run git -C "$DOTFILES" merge --ff-only --quiet origin/main || {
+      reason "git refused to fast-forward main (see above)"
+      return 1
+    }
   else
     skip "main and origin/main have diverged"
     note "dotfiles: main and origin/main have diverged; merge or rebase by hand"
+    return 0
   fi
+  ((${#dirty[@]} == 0)) || detail "left as they are, uncommitted: ${dirty[*]}"
+}
+
+# Whether $1 is one of the rest of the arguments
+in_list() {
+  local item=$1 it
+  shift
+  for it in "$@"; do [[ $it == "$item" ]] && return 0; done
+  return 1
 }
 
 # Run from anywhere else (curl | bash), the rest runs from the clone, so it's
