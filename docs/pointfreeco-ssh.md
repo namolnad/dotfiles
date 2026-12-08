@@ -30,6 +30,18 @@ nothing else to pointfreeco.
   `IDEPackageSupportUseBuiltinSCM` off, so Xcode and xcodebuild resolve packages
   with system git and therefore with these rules. Without the key the step does
   nothing, and if the key goes away it removes the link and that setting.
+- `stow/config/.zshenv` also exports `GIT_SSH_COMMAND=~/.config/git/pointfreeco/ssh`
+  when the `~/.config/git/pointfreeco.gitconfig` link exists and the variable
+  isn't already set. SwiftPM (`swift package resolve`, and xcodebuild with
+  system git) runs git with its own `GIT_SSH_COMMAND='ssh -oBatchMode=yes'`
+  unless one is already set, and git prefers that variable over
+  `core.sshCommand`, so without the export they bypass the wrapper and fail on
+  the unknown host `github-pointfreeco`. `core.sshCommand` stays for git run
+  outside zsh. Two consequences: on a Mac with the routing on, the variable
+  overrides any per-repo `core.sshCommand`; and Xcode launched from the Dock
+  doesn't get it (it isn't started from zsh), so fetching TCA26 from the Xcode
+  GUI fails, while agents running xcodebuild from a shell work. No LaunchAgent
+  sets it for GUI apps.
 - That Xcode setting applies to every Xcode project on the Mac, not only the
   ones using pointfreeco: they all resolve packages with system git, so Xcode's
   Accounts https credentials no longer apply and `.gitconfig.private`'s

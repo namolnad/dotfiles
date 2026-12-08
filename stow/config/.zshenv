@@ -79,3 +79,14 @@ if [[ -n ${HOMEBREW_PREFIX-} && -d ${HOMEBREW_PREFIX-}/opt/libarchive/lib/pkgcon
   typeset -TUx PKG_CONFIG_PATH pkg_config_path
   pkg_config_path=(${pkg_config_path:#} "$HOMEBREW_PREFIX/opt/libarchive/lib/pkgconfig")
 fi
+
+# Where pointfreeco routing is on (scripts/bootstrap made this link), point
+# GIT_SSH_COMMAND at its ssh wrapper too, not only core.sshCommand. SwiftPM,
+# and xcodebuild with system git, run git with their own plain ssh in
+# GIT_SSH_COMMAND unless the variable is already set, and git prefers the
+# variable over core.sshCommand, so without this they bypass the wrapper. The
+# wrapper passes other hosts through unchanged. A value already in the
+# environment is left alone. See docs/pointfreeco-ssh.md.
+if [[ -z ${GIT_SSH_COMMAND-} && -e $HOME/.config/git/pointfreeco.gitconfig ]]; then
+  export GIT_SSH_COMMAND="$HOME/.config/git/pointfreeco/ssh"
+fi
