@@ -550,14 +550,14 @@ step_zsh_plugins() {
 stow_config() {
   local re
   local -a ignore=(--ignore='\.DS_Store')
-  for re in "${STOW_IGNORED[@]}"; do ignore+=(--ignore="^$re"); done
+  for re in ${STOW_IGNORED[@]+"${STOW_IGNORED[@]}"}; do ignore+=(--ignore="^$re"); done
   stow --dir="$DOTFILES/stow" --target="$HOME" "${ignore[@]}" "$@" config
 }
 
 # Whether $1, a path relative to stow/config, is one of STOW_IGNORED or inside one
 stow_ignored() {
   local re
-  for re in "${STOW_IGNORED[@]}"; do
+  for re in ${STOW_IGNORED[@]+"${STOW_IGNORED[@]}"}; do
     [[ $1 =~ ^$re(/|$) ]] && return 0
   done
   return 1
