@@ -6,7 +6,8 @@
 # front by then, and path_helper undoes it, so /usr/bin/git, /usr/bin/ruby
 # and /usr/bin/python3 end up shadowing the brewed ones in any login shell.
 # Re-asserting here is the conventional fix, and it has to be here rather
-# than in ~/.zshenv because only this file runs late enough.
+# than in ~/.zshenv because only this file runs late enough. ~/.local/bin is
+# re-asserted after it, so user-installed tools still win over brewed ones.
 #
 # `typeset -U path` in ~/.zshenv means this moves the existing entry to the
 # front rather than adding a duplicate. HOMEBREW_PREFIX is already exported
@@ -14,3 +15,4 @@
 if [[ -n "$HOMEBREW_PREFIX" ]]; then
   export PATH="$HOMEBREW_PREFIX/bin:$HOMEBREW_PREFIX/sbin${PATH+:$PATH}"
 fi
+[[ -d $HOME/.local/bin ]] && path=("$HOME/.local/bin" $path)

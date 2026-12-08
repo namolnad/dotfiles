@@ -40,12 +40,14 @@ zle -N zle-keymap-select
 #   PATH
 #   ---------------------------
 
-export PATH="$HOME/.local/bin:$PATH:/usr/local/opt"
+export PATH="$PATH:/usr/local/opt"
 
 #   ---------------------------
 #   BREW
 #   ---------------------------
 eval "$(/opt/homebrew/bin/brew shellenv)"
+# brew shellenv puts Homebrew first; user-installed tools go back ahead of it.
+[[ -d $HOME/.local/bin ]] && path=("$HOME/.local/bin" $path)
 
 #   ---------------------------
 #   GO
