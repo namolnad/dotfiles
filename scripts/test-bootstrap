@@ -1,0 +1,346 @@
+#!/bin/bash
+#
+# Tests scripts/bootstrap without touching this Mac.
+#
+#   scripts/test-bootstrap          every case
+#   scripts/test-bootstrap NAME...  only the named cases (see CASES below)
+#
+# Each case runs in a subshell that loads bootstrap as a library
+# (BOOTSTRAP_LIB=1) with HOME and BOOTSTRAP_TEST_HOME set to a fresh mktemp
+# directory, a copy of the repo's stow tree as DOTFILES, and a PATH whose
+# commands that reach outside HOME (brew, mas, defaults, sudo, osascript,
+# claude, gh, curl, ssh, git's network commands, ...) are stubs that log the
+# call and fail. A case that calls one fails.
+#
+# Never test bootstrap by running it against your own home.
+
+set -u
+
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
+bootstrap=$repo/scripts/bootstrap
+
+# Commands replaced by a failing stub. bootstrap calls brew by absolute path
+# through brew_bin, which each case redefines to point here as well.
+STUBBED=(
+  brew mas defaults sudo osascript lsregister claude gh curl ssh ssh-keygen scp
+  open pbcopy scutil xcode-select xcodebuild xcrun softwareupdate launchctl
+  mise nvim tmux chsh mdfind killall
+)
+# git subcommands that reach the network; the rest go to /usr/bin/git
+GIT_NETWORK=(clone fetch pull push ls-remote submodule remote)
+
+die() {
+  printf 'test-bootstrap: %s\n' "$*" >&2
+  exit 1
+}
+
+# The account's home from the directory service, independent of $HOME and of
+# bootstrap's own lookup
+account_home() {
+  dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: *//p'
+}
+
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+# Whether $1 is a directory mktemp just made for this run: under the work
+# directory, a real (not linked) empty directory of ours, and neither the
+# account's home nor anything holding it
+fresh_home() {
+  local dir=$1 real resolved
+  real=$(lower "$(account_home)")
+  [[ -n $real && -n $dir && -d $dir && ! -L $dir && -O $dir ]] || return 1
+  resolved=$(lower "$(cd "$dir" && pwd -P)")
+  [[ $resolved == "$(lower "$work")"/home.* ]] || return 1
+  [[ $resolved != "$real" && $real != "$resolved"/* && $resolved != "$real"/* ]] || return 1
+  [[ -z $(ls -A "$dir") ]]
+}
+
+new_home() {
+  local dir
+  dir=$(mktemp -d "$work/home.XXXXXX") || die "mktemp failed"
+  fresh_home "$dir" || die "$dir isn't a fresh temporary home; not running anything"
+  printf '%s\n' "$dir"
+}
+
+# --- setup ---------------------------------------------------------------------
+
+[[ -f $bootstrap ]] || die "no $bootstrap"
+[[ -n $(account_home) ]] || die "can't look up this account's home; not running anything"
+command -v mktemp dscl >/dev/null || die "needs mktemp and dscl"
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/test-bootstrap.XXXXXX") || die "mktemp failed"
+work=$(cd "$work" && pwd -P)
+trap 'rm -rf "${work:?}"' EXIT
+case $(lower "$work") in
+  "$(lower "$(account_home)")" | "$(lower "$(account_home)")"/*) die "the work directory $work is inside the account's home" ;;
+esac
+
+stubs=$work/stubs
+stub_log=$work/stub.log
+mkdir "$stubs" && : >"$stub_log"
+cat >"$stubs/_stub" <<EOF
+#!/bin/bash
+printf '%s %s\n' "\$(basename "\$0")" "\$*" >>"$stub_log"
+printf 'test-bootstrap STUB: %s %s (refused: reaches outside the test HOME)\n' "\$(basename "\$0")" "\$*" >&2
+exit 97
+EOF
+chmod +x "$stubs/_stub"
+for cmd in "${STUBBED[@]}"; do ln -s _stub "$stubs/$cmd"; done
+cat >"$stubs/git" <<EOF
+#!/bin/bash
+for arg in "\$@"; do
+  case " ${GIT_NETWORK[*]} " in
+    *" \$arg "*) exec "$stubs/_stub" "\$@" ;;
+  esac
+done
+exec /usr/bin/git "\$@"
+EOF
+chmod +x "$stubs/git"
+# stow only writes under its --target, the test HOME
+real_stow=$(command -v stow) && ln -s "$real_stow" "$stubs/stow"
+
+# bootstrap's stow tree, tracked files only, so links made in a test HOME
+# point into this copy and never into the repo
+dotfiles=$work/dotfiles
+mkdir -p "$dotfiles/scripts"
+git -C "$repo" ls-files -z -- stow ':!:stow/config/.env*' |
+  tar -C "$repo" --null -T - -cf - | tar -C "$dotfiles" -xf - || die "couldn't copy the stow tree"
+
+# Runs $@ in a subshell with bootstrap loaded as a library against a fresh HOME
+in_bootstrap() {
+  local home
+  home=$(new_home) || exit 1
+  (
+    export HOME=$home BOOTSTRAP_TEST_HOME=$home BOOTSTRAP_LIB=1 DOTFILES=$dotfiles
+    export PATH=$stubs:/usr/bin:/bin:/usr/sbin:/sbin
+    unset BOOTSTRAP_LOG BOOTSTRAP_ASKPASS_DIR SUDO_ASKPASS XDG_CONFIG_HOME ZDOTDIR
+    # shellcheck source=scripts/bootstrap
+    source "$bootstrap" || exit 1
+    brew_bin() { echo "$stubs/brew"; }
+    "$@"
+  )
+}
+
+# --- assertions ----------------------------------------------------------------
+
+failures=0
+case_failed=0
+
+check() {
+  local what=$1
+  shift
+  if "$@"; then
+    printf '    ok    %s\n' "$what"
+  else
+    printf '    FAIL  %s\n' "$what"
+    case_failed=1
+  fi
+}
+
+no_stub_calls() { [[ ! -s $stub_log ]]; }
+
+# Every link under $1 resolves to a file inside $2
+links_point_into() {
+  local link target
+  while IFS= read -r -d '' link; do
+    target=$(readlink -f "$link") || return 1
+    [[ $target == "$2"/* ]] || {
+      printf '      %s -> %s\n' "$link" "$target"
+      return 1
+    }
+  done < <(find "$1" -type l -print0)
+}
+
+# --- cases -----------------------------------------------------------------------
+
+# The harness's own guard: it must refuse the account's home and anything
+# that isn't a fresh mktemp directory before any other case runs
+case_harness_guard() {
+  local real home
+  real=$(account_home)
+  check "refuses the account's home ($real)" eval '! fresh_home "$real"'
+  check "refuses /" eval '! fresh_home /'
+  check "refuses the work directory itself" eval '! fresh_home "$work"'
+  home=$(new_home)
+  check "accepts a new mktemp home" fresh_home "$home"
+  : >"$home/x"
+  check "refuses a home that isn't empty" eval '! fresh_home "$home"'
+}
+
+# The incident: `bash -c 'source "$0"' bootstrap` makes $0 == BASH_SOURCE[0],
+# which the old sourced check took for a run. With BOOTSTRAP_LIB=1 it must only
+# load. A run would print a refusal from main, or step headings, and create the
+# state directory in HOME.
+case_lib_flag_under_bash_c() {
+  local home out
+  home=$(new_home)
+  out=$(env HOME="$home" BOOTSTRAP_TEST_HOME="$home" BOOTSTRAP_LIB=1 DOTFILES="$dotfiles" \
+    PATH="$stubs:/usr/bin:/bin:/usr/sbin:/sbin" \
+    bash -c 'source "$0" && declare -F step_stow >/dev/null && echo LOADED' "$bootstrap" 2>&1)
+  check "loads the functions" grep -qx LOADED <<<"$out"
+  check "main never ran (no refusal, no step output)" eval '! grep -qE "refusing to run|==> " <<<"$out"'
+  check "HOME left empty" eval '[[ -z $(ls -A "$home") ]]'
+  check "no stubbed command called" no_stub_calls
+  [[ $case_failed == 0 ]] || printf '      output: %s\n' "$out"
+}
+
+# Without the library flag, the same load does call main, and main must refuse
+# because BOOTSTRAP_TEST_HOME says this is a test
+case_main_refuses_in_test_mode() {
+  local home out rc
+  home=$(new_home)
+  out=$(env -u BOOTSTRAP_LIB HOME="$home" BOOTSTRAP_TEST_HOME="$home" DOTFILES="$dotfiles" \
+    PATH="$stubs:/usr/bin:/bin:/usr/sbin:/sbin" \
+    bash -c 'source "$0"' "$bootstrap" 2>&1)
+  rc=$?
+  check "main refused" grep -q 'refusing to run' <<<"$out"
+  check "exit status is non-zero" test "$rc" -ne 0
+  check "no step ran" eval '! grep -q "==> " <<<"$out"'
+  check "HOME left empty" eval '[[ -z $(ls -A "$home") ]]'
+  check "no stubbed command called" no_stub_calls
+  [[ $case_failed == 0 ]] || printf '      output: %s\n' "$out"
+}
+
+# test_home_ok judges values it's given; the real home goes in as data and no
+# step runs
+case_guard_refuses_real_home() {
+  local real other
+  real=$(account_home)
+  other=$(new_home)
+  # shellcheck disable=SC2016 # expanded inside the subshell
+  in_bootstrap eval '
+    check "bootstrap finds the real home without \$HOME ($(real_home))" test "$(real_home)" = "$real"
+    check "refuses HOME = BOOTSTRAP_TEST_HOME = real home" eval "! test_home_ok \"$real\" \"$real\" \"$real\""
+    check "refuses the real home with a trailing slash" eval "! test_home_ok \"$real/\" \"$real/\" \"$real\""
+    check "refuses the real home in other case" eval "! test_home_ok \"$(tr a-z A-Z <<<"$real")\" \"$(tr a-z A-Z <<<"$real")\" \"$real\""
+    check "refuses a directory holding the real home" eval "! test_home_ok \"$(dirname "$real")\" \"$(dirname "$real")\" \"$real\""
+    check "refuses /" eval "! test_home_ok / / \"$real\""
+    check "refuses HOME != BOOTSTRAP_TEST_HOME" eval "! test_home_ok \"$HOME\" \"$other\" \"$real\""
+    check "refuses an unknown real home" eval "! test_home_ok \"$HOME\" \"$HOME\" \"\""
+    check "refuses an unset BOOTSTRAP_TEST_HOME" eval "! test_home_ok \"$HOME\" \"\" \"$real\""
+    check "accepts the test home" test_home_ok "$HOME" "$BOOTSTRAP_TEST_HOME" "$real"
+    exit "$case_failed"
+  ' 2>/dev/null
+  case_failed=$?
+}
+
+# A step whose HOME isn't BOOTSTRAP_TEST_HOME is refused before it runs
+# shellcheck disable=SC2034 # other and probe are read by the eval'd body
+case_step_refused_when_home_differs() {
+  local other probe=$work/probe-ran
+  other=$(new_home)
+  # shellcheck disable=SC2016 # expanded inside the subshell
+  in_bootstrap eval '
+    probe_step() { : >"$probe"; }
+    export BOOTSTRAP_TEST_HOME=$other
+    step "probe" probe_step >/dev/null 2>&1
+    check "the step did not run" test ! -e "$probe"
+    check "the step is recorded as failed" last_step_failed
+    exit "$case_failed"
+  '
+  case_failed=$?
+}
+
+# continue_from_clone would exec the clone's bootstrap; in test mode it never
+# does, with either test variable set
+case_continue_from_clone_never_execs() {
+  local clone=$work/clone sentinel=$work/exec-ran
+  mkdir -p "$clone/scripts"
+  printf '#!/bin/sh\n: >"%s"\n' "$sentinel" >"$clone/scripts/bootstrap"
+  chmod +x "$clone/scripts/bootstrap"
+  # shellcheck disable=SC2016 # expanded inside the subshell
+  in_bootstrap eval '
+    DOTFILES=$clone DRY_RUN=0
+    continue_from_clone 2>/dev/null
+    check "refused with BOOTSTRAP_LIB set" test $? -ne 0
+    unset BOOTSTRAP_LIB
+    continue_from_clone 2>/dev/null
+    check "refused with only BOOTSTRAP_TEST_HOME set" test $? -ne 0
+    check "still running in this shell (no exec)" true
+    exit "$case_failed"
+  '
+  case_failed=$?
+  check "the clone's bootstrap never ran" test ! -e "$sentinel"
+}
+
+# step_stow into an empty HOME: links appear in the test HOME, every one
+# points into the copied stow tree, and nothing outside is called
+case_stow_empty_home() {
+  [[ -n $real_stow ]] || {
+    printf '    SKIP  stow isn'"'"'t installed\n'
+    return 0
+  }
+  # shellcheck disable=SC2016 # expanded inside the subshell
+  in_bootstrap eval '
+    step "Dotfiles into ~" step_stow >"$work/stow.out" 2>&1
+    check "the step succeeded" eval "! last_step_failed"
+    check "~/.zshrc is a link into the stow tree" eval "[[ -L \$HOME/.zshrc && \$(readlink -f \$HOME/.zshrc) == \$dotfiles/stow/config/.zshrc ]]"
+    check "~/.config is a real directory" eval "[[ -d \$HOME/.config && ! -L \$HOME/.config ]]"
+    check "every link points into the stow tree" links_point_into "$HOME" "$dotfiles/stow"
+    check "no stubbed command called" no_stub_calls
+    [[ $case_failed == 0 ]] || sed "s/^/      /" "$work/stow.out"
+    exit "$case_failed"
+  '
+  case_failed=$?
+}
+
+# A plain file where a link goes is moved aside, inside the test HOME
+case_stow_moves_plain_file_aside() {
+  [[ -n $real_stow ]] || {
+    printf '    SKIP  stow isn'"'"'t installed\n'
+    return 0
+  }
+  # shellcheck disable=SC2016 # expanded inside the subshell
+  in_bootstrap eval '
+    echo mine >"$HOME/.zshrc"
+    step "Dotfiles into ~" step_stow >"$work/stow.out" 2>&1
+    check "the step succeeded" eval "! last_step_failed"
+    check "~/.zshrc is now the link" test -L "$HOME/.zshrc"
+    check "the old file is kept beside it" eval "grep -qx mine \$HOME/.zshrc.pre-dotfiles-*"
+    check "no stubbed command called" no_stub_calls
+    [[ $case_failed == 0 ]] || sed "s/^/      /" "$work/stow.out"
+    exit "$case_failed"
+  '
+  case_failed=$?
+}
+
+CASES=(
+  harness_guard
+  lib_flag_under_bash_c
+  main_refuses_in_test_mode
+  guard_refuses_real_home
+  step_refused_when_home_differs
+  continue_from_clone_never_execs
+  stow_empty_home
+  stow_moves_plain_file_aside
+)
+
+# --- run -----------------------------------------------------------------------
+
+selected=("$@")
+[[ $# -gt 0 ]] || selected=("${CASES[@]}")
+
+for name in "${selected[@]}"; do
+  declare -F "case_$name" >/dev/null || die "no case $name (cases: ${CASES[*]})"
+done
+
+# The harness guard runs first whatever was asked for; nothing else runs if
+# it fails
+for name in harness_guard "${selected[@]}"; do
+  [[ $name == harness_guard && ${ran_guard:-} ]] && continue
+  printf '%s\n' "$name"
+  case_failed=0
+  : >"$stub_log"
+  "case_$name"
+  if [[ $case_failed != 0 ]]; then
+    failures=$((failures + 1))
+    [[ $name == harness_guard ]] && die "the harness's own guard failed; stopping"
+  fi
+  [[ $name == harness_guard ]] && ran_guard=1
+done
+
+if ((failures)); then
+  printf '\n%d case(s) failed\n' "$failures"
+  exit 1
+fi
+printf '\nall cases passed\n'
