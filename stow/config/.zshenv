@@ -68,3 +68,10 @@ unset _brew_prefix
 # If any of the above ever drifts from what Homebrew actually wants, the
 # authoritative version is `brew shellenv` — diff against it rather than
 # guessing.
+
+# vips.pc requires libarchive, which Homebrew installs keg-only, so pkg-config
+# cannot resolve vips unless libarchive's own pkgconfig directory is searched.
+if [[ -n $HOMEBREW_PREFIX && -d $HOMEBREW_PREFIX/opt/libarchive/lib/pkgconfig ]]; then
+  typeset -TUx PKG_CONFIG_PATH pkg_config_path
+  pkg_config_path=(${pkg_config_path:#} "$HOMEBREW_PREFIX/opt/libarchive/lib/pkgconfig")
+fi
