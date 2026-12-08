@@ -77,5 +77,7 @@
 	email = daniel.h.loman@gmail.com
 [includeIf "gitdir/i:~/Developer/Work/"] ; ordering matters, if this is included early it will be overwritten
 	path = ~/Developer/dotfiles/.gitconfig-work
+[include] ; only where scripts/bootstrap made it: see ~/.config/git/pointfreeco/gitconfig
+	path = ~/.config/git/pointfreeco.gitconfig
 [include]
 	path = ~/.config/git/.gitconfig.private

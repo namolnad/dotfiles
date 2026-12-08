@@ -1,0 +1,23 @@
+# Fetches github.com/pointfreeco over ssh with one dedicated key, and with no
+# other key. Only a Mac that has that key turns this on: scripts/bootstrap links
+# ~/.config/git/pointfreeco.gitconfig to this file when
+# ~/.ssh/pointfreeco_m4_ed25519 exists, and git's config includes that path,
+# which git skips while it doesn't exist.
+#
+# The URLs go to the alias host github-pointfreeco, which only the ssh wrapper
+# beside this file knows. git takes the longest matching insteadOf, so these
+# win over shorter github.com rewrites elsewhere, for pointfreeco only.
+#
+# Every ssh form of a pointfreeco URL is routed, since those need a key anyway.
+# Over https only TCA26, the private one, is routed: pointfreeco's public
+# packages stay anonymous https. The TCA26 prefix also matches any repo whose
+# name starts with TCA26.
+
+[url "ssh://git@github-pointfreeco/pointfreeco/"]
+	insteadOf = git@github.com:pointfreeco/
+	insteadOf = ssh://git@github.com/pointfreeco/
+[url "ssh://git@github-pointfreeco/pointfreeco/TCA26"]
+	insteadOf = https://github.com/pointfreeco/TCA26
+[core]
+	# Named ssh so git treats it as OpenSSH, which it is underneath
+	sshCommand = ~/.config/git/pointfreeco/ssh

@@ -1,0 +1,36 @@
+#!/bin/bash
+#
+# git's core.sshCommand where pointfreeco routing is on (see gitconfig beside
+# this file). git calls it like ssh: options, then [user@]host, then the remote
+# command. For the alias host github-pointfreeco it runs ssh with only the
+# ssh_config and known_hosts beside this file; for every other host it runs
+# ssh with exactly the arguments it was given, as git would without it.
+
+set -u
+
+dir=$(dirname "$0")
+
+# The destination is the first argument that is neither an option nor an
+# option's value; these are the ssh options that take a value.
+host=
+skip=0
+for arg in "$@"; do
+  if ((skip)); then
+    skip=0
+    continue
+  fi
+  case $arg in
+    --) ;;
+    -[BbcDEeFIiJLlmOoPpQRSWw]) skip=1 ;;
+    -*) ;;
+    *)
+      host=${arg#*@}
+      break
+      ;;
+  esac
+done
+
+if [[ $host == github-pointfreeco ]]; then
+  exec /usr/bin/ssh -F "$dir/ssh_config" -o UserKnownHostsFile="$dir/known_hosts" "$@"
+fi
+exec ssh "$@"
