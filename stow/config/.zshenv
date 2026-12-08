@@ -4,17 +4,15 @@
 # `ssh host 'some command'` gets a shell that is neither interactive nor a
 # login shell, so it reads this file and nothing else: not ~/.zshrc, not
 # ~/.zprofile. Anything a remote script needs on PATH has to be set here, or
-# it is simply not there — and the failure is quiet. A setup script run that
-# way reported "ollama: NOT INSTALLED" about a machine with Ollama installed
-# and running, because /opt/homebrew/bin was missing from a PATH nobody had
-# thought about.
+# it is simply not there — and the failure is quiet. Incidents and startup
+# measurements behind this file: docs/zshenv.md.
 #
 # This file must stay cheap, and that rules out the obvious spelling. Every
-# zsh a script spawns pays for it: `eval "$(brew shellenv)"` costs ~14ms
-# because it runs brew, a bash script, as a subprocess — enough to take zsh
-# startup from 4ms to 16ms, four times over, in a loop, on every host. The
-# exports below are exactly what `brew shellenv` emits, written out, and the
-# prefix is the only thing that ever changes between machines.
+# zsh a script spawns pays for it: `eval "$(brew shellenv)"` runs brew, a
+# bash script, as a subprocess, which costs several times zsh's own startup,
+# in a loop, on every host. The exports below are exactly what
+# `brew shellenv` emits, written out, and the prefix is the only thing that
+# ever changes between machines.
 #
 # **No aliases, functions or completions here. Ever.** They belong in
 # ~/.oh-my-zsh/custom/aliases.zsh, behind the `$CLAUDECODE` guard where the
@@ -41,10 +39,9 @@ typeset -U path PATH fpath
 # /etc/paths from /etc/zprofile, which only a *login* shell sources, so the
 # shell `ssh host 'cmd'` gets never sees it: it starts from zsh's compiled-in
 # /usr/bin:/bin:/usr/sbin:/sbin and nothing adds the rest. Casks and hand-made
-# symlinks live there — Ollama.app's CLI is /usr/local/bin/ollama — so
-# `ssh mini 'ollama list'` came back "command not found" about a machine with
-# Ollama running and 35GB of models on it. The same class of quiet failure
-# this file was written for, one directory over.
+# symlinks live there — Ollama.app's CLI is /usr/local/bin/ollama — and
+# without this line they are quietly missing over ssh. The same class of
+# quiet failure this file was written for, one directory over.
 #
 # Added ahead of the system directories but behind Homebrew, which the loop
 # below prepends: on an Intel Mac /usr/local/bin *is* the Homebrew prefix and
