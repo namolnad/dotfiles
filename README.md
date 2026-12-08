@@ -22,6 +22,16 @@ Afterwards, from this repo:
 
 Each run is logged to `~/.local/state/dotfiles/`.
 
+To test a change to bootstrap, run `scripts/test-bootstrap` (or name cases:
+`scripts/test-bootstrap stow_empty_home`), and never run bootstrap itself
+against your own home to try something out. The harness loads bootstrap
+as a library (`BOOTSTRAP_LIB=1`) with `HOME` and `BOOTSTRAP_TEST_HOME` set to a
+fresh temporary directory, and replaces brew, sudo, defaults, git's network
+commands and the rest with stubs that fail. In that mode bootstrap refuses to
+run `main`, to re-exec from the clone, or to run any step unless `HOME` is that
+temporary directory and not your real home. New tests go in as `case_*` functions in
+the harness.
+
 ## Neovim code navigation
 
 Language servers start on their own: sourcekit-lsp (Swift), basedpyright and
