@@ -332,28 +332,33 @@ case_stow_moves_plain_file_aside() {
 # Puts copies of the files namolnad/control owns into the test's copy of the
 # package, so a case can show stow ignores them even when they're there
 add_control_files_to_package() {
-  local repo=$dotfiles/stow/config/.config/herdr-app m
-  mkdir -p "$repo/layouts" "$repo/mods/inbox-opener" &&
+  local repo=$dotfiles/stow/config/.config/herdr-app core=$dotfiles/stow/config/.config/herdr-core m t
+  mkdir -p "$repo/layouts" "$repo/mods/inbox-opener" "$core/templates" &&
     echo package-cockpit >"$repo/layouts/cockpit.json" &&
     echo package-opener >"$repo/mods/inbox-opener/main.js" || return 1
   for m in inbox title views; do
     mkdir -p "$repo/mods/cockpit-$m" && echo "package-$m" >"$repo/mods/cockpit-$m/main.js" || return 1
   done
+  for t in lead reviewer worker; do
+    echo "package-$t" >"$core/templates/$t.md" || return 1
+  done
 }
 
 # Takes those copies out again: every case shares the package copy
 remove_control_files_from_package() {
-  local repo=$dotfiles/stow/config/.config/herdr-app
-  rm -rf "${repo:?}/layouts" "${repo:?}/mods"
+  local repo=$dotfiles/stow/config/.config/herdr-app core=$dotfiles/stow/config/.config/herdr-core
+  rm -rf "${repo:?}/layouts" "${repo:?}/mods" "${core:?}"
 }
 
 # Herdr's folder already exists in ~ as a real directory full of its own
 # state: stow links Dan's files into it one by one, sets aside the two that
 # Herdr wrote first, and leaves Herdr's state where it is, out of the repo.
-# The files namolnad/control writes there stay as they are, unlinked, even with
-# copies of them in the package. Runs inside in_bootstrap.
+# The files namolnad/control writes there and hc's templates in herdr-core stay
+# as they are, unlinked, even with copies of them in the package. Runs inside
+# in_bootstrap.
 stow_herdr_existing_folder_body() {
-  local h=$HOME/.config/herdr-app repo=$dotfiles/stow/config/.config/herdr-app f
+  local h=$HOME/.config/herdr-app repo=$dotfiles/stow/config/.config/herdr-app f t
+  local tpl=$HOME/.config/herdr-core/templates
   mkdir -p "$h/data/agents" "$h/layouts" "$h/mods/agents"
   echo '{"global": {}}' >"$h/keys.json"
   printf '{\n  "zoom": 1\n}\n' >"$h/settings.json"
@@ -366,6 +371,8 @@ stow_herdr_existing_folder_body() {
   echo control-cockpit >"$h/layouts/cockpit.json"
   echo control-inbox >"$h/mods/cockpit-inbox/main.js"
   echo control-opener >"$h/mods/inbox-opener/main.js"
+  mkdir -p "$tpl"
+  for t in lead reviewer worker; do echo "control-$t" >"$tpl/$t.md"; done
   add_control_files_to_package || return 1
   step "Dotfiles into ~" step_stow >"$work/stow.out" 2>&1
   check "the step succeeded" eval '! last_step_failed'
@@ -379,6 +386,11 @@ stow_herdr_existing_folder_body() {
   check "control's inbox-opener mod untouched" plain_file_holding "$h/mods/inbox-opener/main.js" control-opener
   check "control's mod folders are real directories" eval '[[ -d $h/mods/cockpit-inbox && ! -L $h/mods/cockpit-inbox && -d $h/mods/inbox-opener && ! -L $h/mods/inbox-opener ]]'
   check "nothing of control's set aside" eval '! compgen -G "$h/layouts/cockpit.json.pre-dotfiles-*" >/dev/null && ! compgen -G "$h/mods/*/main.js.pre-dotfiles-*" >/dev/null'
+  for t in lead reviewer worker; do
+    check "control's herdr-core/templates/$t.md untouched" plain_file_holding "$tpl/$t.md" "control-$t"
+  done
+  check "the templates folder is a real directory" eval '[[ -d $tpl && ! -L $tpl ]]'
+  check "no template set aside" eval '! compgen -G "$tpl/*.pre-dotfiles-*" >/dev/null'
   check "the package's other cockpit mods not linked" eval '[[ ! -e $h/mods/cockpit-title && ! -e $h/mods/cockpit-views ]]'
   check "the old keys.json is set aside" eval 'grep -qxF "{\"global\": {}}" "$h"/keys.json.pre-dotfiles-*'
   check "the old-format settings.json is set aside" eval 'grep -qE "\"zoom\": 1$" "$h"/settings.json.pre-dotfiles-*'
@@ -403,9 +415,9 @@ case_stow_herdr_existing_folder() {
   case_failed=$?
 }
 
-# An empty HOME gets Rex's config, Herdr's core templates and Herdr's files as
-# links, and none of the files namolnad/control owns, even with copies of them
-# in the package. Runs inside in_bootstrap.
+# An empty HOME gets Rex's config and Herdr's files as links, and none of the
+# files namolnad/control owns (its cockpit files, hc's templates), even with
+# copies of them in the package. Runs inside in_bootstrap.
 stow_empty_home_herdr_rex_body() {
   local c=$dotfiles/stow/config/.config t
   add_control_files_to_package || return 1
@@ -413,8 +425,9 @@ stow_empty_home_herdr_rex_body() {
   check "the step succeeded" eval '! last_step_failed'
   check "rex/init.lua is linked" links_to "$HOME/.config/rex/init.lua" "$c/rex/init.lua"
   for t in lead reviewer worker; do
-    check "herdr-core/templates/$t.md is linked" links_to "$HOME/.config/herdr-core/templates/$t.md" "$c/herdr-core/templates/$t.md"
+    check "herdr-core/templates/$t.md isn't linked" eval "[[ ! -e \$HOME/.config/herdr-core/templates/$t.md && ! -L \$HOME/.config/herdr-core/templates/$t.md ]]"
   done
+  check "no templates folder made in ~" test ! -e "$HOME/.config/herdr-core/templates"
   check "the herdr-app folder in ~ is a real directory" eval '[[ -d $HOME/.config/herdr-app && ! -L $HOME/.config/herdr-app ]]'
   check "herdr-app/keys.json is linked" links_to "$HOME/.config/herdr-app/keys.json" "$c/herdr-app/keys.json"
   check "nothing of control's in ~" eval '[[ ! -e $HOME/.config/herdr-app/layouts/cockpit.json && ! -L $HOME/.config/herdr-app/layouts/cockpit.json ]] && ! compgen -G "$HOME/.config/herdr-app/mods/cockpit-*" >/dev/null && [[ ! -e $HOME/.config/herdr-app/mods/inbox-opener ]]'

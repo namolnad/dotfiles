@@ -51,13 +51,14 @@ STOW_FOLDED=(
 )
 
 # Paths in stow/config, relative to it, that stow never links, as extended
-# regexes matched against the whole path: namolnad/control's bin/cockpit and
-# bin/install write these on every viewer Mac, so a link would put those writes
-# into this checkout
+# regexes matched against the whole path; a directory's entry covers everything
+# under it. namolnad/control's bin/cockpit and bin/install write these, so a
+# link would put those writes into this checkout
 STOW_IGNORED=(
   '\.config/herdr-app/layouts/cockpit\.json'
   '\.config/herdr-app/mods/cockpit-[^/]+'
   '\.config/herdr-app/mods/inbox-opener'
+  '\.config/herdr-core/templates'
 )
 
 LOGIN_ITEMS=(
