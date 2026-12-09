@@ -72,6 +72,8 @@ not instantly, because it watches the folder and not the link's target; a
 `layouts/cockpit.json`, the `cockpit-*` mods and `mods/inbox-opener` are owned
 by namolnad/control (`bin/cockpit`, `bin/install`), not dotfiles: bootstrap's
 `STOW_IGNORED` keeps stow from linking them even if a copy lands here.
+The same goes for hc's templates in `~/.config/herdr-core/templates`: they come
+from `templates/hc` in namolnad/control, written by its `bin/install chief`.
 
 ## iTerm customizations
 
