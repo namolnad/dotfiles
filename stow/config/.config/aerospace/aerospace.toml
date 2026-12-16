@@ -48,6 +48,10 @@ after-startup-command = [
   'workspace T',
   'mode main',
   'exec-and-forget ~/.config/aerospace/startup.sh',
+  # JankyBorders draws a border on the window AeroSpace treats as focused, so a
+  # gap between its focus and the app macOS shows as active is visible before a
+  # command acts on the wrong window. A second run only retunes the first.
+  'exec-and-forget /opt/homebrew/bin/borders active_color=0xffe1e3e4 inactive_color=0x00000000 width=5.0',
 ]
 start-at-login = true
 
@@ -501,6 +505,41 @@ alt-shift-k = ['join-with up', 'mode dml']
 alt-shift-l = ['join-with right', 'mode dml']
 
 # =============================================================================
+# AUTO-ASSIGN, above the guard: apps routed whole, floating windows included
+# =============================================================================
+# These apps can open their main window floating (AeroSpace floats a window it
+# can't make fullscreen), and they open dialogs only from that window, so
+# routing every window of theirs can't pull focus away from another workspace.
+# Boop → DT
+[[on-window-detected]]
+if.app-id = 'com.okatbest.boop'
+run = "move-node-to-workspace DT"
+
+# GIPHY Capture → M
+[[on-window-detected]]
+if.app-id = 'com.fasthatchapps.gifgrabberosx'
+run = "move-node-to-workspace M"
+
+# Stocks → S
+[[on-window-detected]]
+if.app-id = 'com.apple.stocks'
+run = "move-node-to-workspace S"
+
+# =============================================================================
+# AUTO-ASSIGN guard: windows that arrive floating stay where they open
+# =============================================================================
+# on-window-detected also fires for dialogs and panels, which AeroSpace puts in
+# the floating layer: a 1Password Touch ID prompt, a Finder Get Info window, a
+# Zoom pre-join window. The app rules below match on app alone, so without this
+# they would send such a dialog to the app's workspace, and focus would fall
+# back to some other window in the one you were in. Callbacks stop at the first
+# match, so this one ends processing for every floating window. A rule that is
+# meant to act on floating windows has to go above it.
+[[on-window-detected]]
+if = 'test %{window-layout} = floating'
+run = 'true'
+
+# =============================================================================
 # AUTO-ASSIGN: Per-context apps
 # =============================================================================
 
@@ -589,7 +628,8 @@ run = "move-node-to-workspace M"
 # Finder tabs: macOS reports each native tab as its own window (AeroSpace #68),
 # so a new tab would claim a tile and shrink the window it belongs to. Finder
 # windows start floating, and tile-unless-tab.js tiles the ones that are real
-# windows. Dialogs (Get Info, copy progress) already float and are skipped.
+# windows. Dialogs (Get Info, copy progress) already float and stop at the
+# guard above.
 # A window's first tab holds the tile and later tabs float over it; if the
 # layout shifts while a later tab is showing, bringing the first tab forward
 # snaps the window back into place.
@@ -613,10 +653,6 @@ run = "move-node-to-workspace A"
 [[on-window-detected]]
 if.app-id = 'com.anthropic.claudefordesktop'
 run = "move-node-to-workspace A"
-
-[[on-window-detected]]
-if.app-id = 'com.apple.stocks'
-run = "move-node-to-workspace S"
 
 [[on-window-detected]]
 if.app-id = 'com.apple.news'
@@ -674,10 +710,6 @@ run = "move-node-to-workspace DT"
 if.app-id = 'co.gitup.mac'
 run = "move-node-to-workspace DT"
 
-[[on-window-detected]]
-if.app-id = 'com.okatbest.boop'
-run = "move-node-to-workspace DT"
-
 # Notion → Notes
 [[on-window-detected]]
 if.app-id = 'notion.id'
@@ -688,13 +720,9 @@ run = "move-node-to-workspace N"
 if.app-id = 'inc.wonder.roam'
 run = "move-node-to-workspace V"
 
-# VLC / GIPHY CAPTURE → Media
+# VLC → Media
 [[on-window-detected]]
 if.app-id = 'org.videolan.vlc'
-run = "move-node-to-workspace M"
-
-[[on-window-detected]]
-if.app-id = 'com.fasthatchapps.gifgrabberosx'
 run = "move-node-to-workspace M"
 
 # Dropbox → System

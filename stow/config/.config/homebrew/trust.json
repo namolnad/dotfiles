@@ -5,6 +5,7 @@
   ],
   "trustedformulae": [
     "eddieantonio/eddieantonio/imgcat",
+    "felixkratz/formulae/borders",
     "namolnad/formulae/display-arranger",
     "namolnad/formulae/dotenvcrypt",
     "namolnad/formulae/finch",
