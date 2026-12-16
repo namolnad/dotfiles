@@ -505,6 +505,27 @@ alt-shift-k = ['join-with up', 'mode dml']
 alt-shift-l = ['join-with right', 'mode dml']
 
 # =============================================================================
+# AUTO-ASSIGN, above the guard: apps routed whole, floating windows included
+# =============================================================================
+# These apps can open their main window floating (AeroSpace floats a window it
+# can't make fullscreen), and they open dialogs only from that window, so
+# routing every window of theirs can't pull focus away from another workspace.
+# Boop → DT
+[[on-window-detected]]
+if.app-id = 'com.okatbest.boop'
+run = "move-node-to-workspace DT"
+
+# GIPHY Capture → M
+[[on-window-detected]]
+if.app-id = 'com.fasthatchapps.gifgrabberosx'
+run = "move-node-to-workspace M"
+
+# Stocks → S
+[[on-window-detected]]
+if.app-id = 'com.apple.stocks'
+run = "move-node-to-workspace S"
+
+# =============================================================================
 # AUTO-ASSIGN guard: windows that arrive floating stay where they open
 # =============================================================================
 # on-window-detected also fires for dialogs and panels, which AeroSpace puts in
@@ -634,10 +655,6 @@ if.app-id = 'com.anthropic.claudefordesktop'
 run = "move-node-to-workspace A"
 
 [[on-window-detected]]
-if.app-id = 'com.apple.stocks'
-run = "move-node-to-workspace S"
-
-[[on-window-detected]]
 if.app-id = 'com.apple.news'
 run = "move-node-to-workspace S"
 
@@ -693,10 +710,6 @@ run = "move-node-to-workspace DT"
 if.app-id = 'co.gitup.mac'
 run = "move-node-to-workspace DT"
 
-[[on-window-detected]]
-if.app-id = 'com.okatbest.boop'
-run = "move-node-to-workspace DT"
-
 # Notion → Notes
 [[on-window-detected]]
 if.app-id = 'notion.id'
@@ -707,13 +720,9 @@ run = "move-node-to-workspace N"
 if.app-id = 'inc.wonder.roam'
 run = "move-node-to-workspace V"
 
-# VLC / GIPHY CAPTURE → Media
+# VLC → Media
 [[on-window-detected]]
 if.app-id = 'org.videolan.vlc'
-run = "move-node-to-workspace M"
-
-[[on-window-detected]]
-if.app-id = 'com.fasthatchapps.gifgrabberosx'
 run = "move-node-to-workspace M"
 
 # Dropbox → System
