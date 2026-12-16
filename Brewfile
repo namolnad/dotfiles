@@ -8,6 +8,7 @@
 # bundle loads it, so a new machine needs no separate `brew trust`.
 
 tap 'eddieantonio/eddieantonio'
+tap 'felixkratz/formulae'
 tap 'namolnad/formulae'
 tap 'nikitabobko/tap'
 
@@ -20,6 +21,7 @@ brew 'csvkit'
 brew 'doctl'
 brew 'eddieantonio/eddieantonio/imgcat', trusted: true
 brew 'exiftool'
+brew 'felixkratz/formulae/borders', trusted: true # JankyBorders: AeroSpace's focus border
 brew 'eza'
 brew 'fd'
 brew 'ffmpeg-full', link: true # keg-only; linked so it's the ffmpeg on PATH
