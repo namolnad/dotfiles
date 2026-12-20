@@ -3,7 +3,8 @@
 //
 // window-hints focus (alt-w) letters every window on a visible workspace:
 //
-//   tap a letter    focus that window
+//   tap a letter    focus that window; if another window on its workspace
+//                   is fullscreen, fullscreen moves to it, as with alt-h/j/k/l
 //   double-tap      focus it and toggle fullscreen
 //   hold            pick it up, then tap another window's letter to swap the
 //                   two (tiled windows on the same workspace)
@@ -73,6 +74,8 @@ struct Window {
     let workspace: String
     let tiled: Bool
     let focused: Bool
+    /// AeroSpace's fullscreen, not macOS's native fullscreen.
+    let fullscreen: Bool
     /// Orientation of the workspace's root container.
     let rootHorizontal: Bool
     /// CoreGraphics coordinates: origin at the top left of the main display.
@@ -89,14 +92,16 @@ struct Pick {
 func visibleWindows() -> [Window] {
     struct Listed: Decodable {
         let id: CGWindowID, app: String, pid: pid_t, workspace: String, layout: String, rootLayout: String
+        let fullscreen: Bool
         enum CodingKeys: String, CodingKey {
             case id = "window-id", app = "app-name", pid = "app-pid", workspace
             case layout = "window-layout", rootLayout = "workspace-root-container-layout"
+            case fullscreen = "window-is-fullscreen"
         }
     }
     let listing = startAerospace([
         "list-windows", "--workspace", "visible", "--json", "--format",
-        "%{window-id}%{app-name}%{app-pid}%{workspace}%{window-layout}%{workspace-root-container-layout}",
+        "%{window-id}%{app-name}%{app-pid}%{workspace}%{window-layout}%{workspace-root-container-layout}%{window-is-fullscreen}",
     ])
     let focusedListing = startAerospace(["list-windows", "--focused", "--format", "%{window-id}"])
     let frames = onscreenFrames()
@@ -109,7 +114,7 @@ func visibleWindows() -> [Window] {
             frames[w.id].map { frame in
                 Window(id: w.id, app: w.app, pid: w.pid, workspace: w.workspace,
                        tiled: w.layout.hasSuffix("_tiles") || w.layout.hasSuffix("_accordion"),
-                       focused: w.id == focusedId, rootHorizontal: w.rootLayout.hasPrefix("h_"), frame: frame)
+                       focused: w.id == focusedId, fullscreen: w.fullscreen, rootHorizontal: w.rootLayout.hasPrefix("h_"), frame: frame)
             }
         }
         .sorted { ($0.frame.minX, $0.frame.minY, $0.id) < ($1.frame.minX, $1.frame.minY, $1.id) }
@@ -212,6 +217,18 @@ func swapSteps(_ order: [CGWindowID], _ a: CGWindowID, _ b: CGWindowID) -> [Swap
 }
 
 func evalExpression(_ steps: [SwapStep]) -> String { steps.map(\.command).joined(separator: "; ") }
+
+/// Focuses `window`, handing it fullscreen if another window on its workspace
+/// has it, as alt-h/j/k/l do. One eval, so the split never shows in between.
+/// A floating window is only focused: AeroSpace's fullscreen on a floating
+/// window resizes it to fill the screen and leaves it that size.
+func focusExpression(_ window: Window, among windows: [Window]) -> String {
+    let focus = "focus --window-id \(window.id)"
+    guard window.tiled, let holder = windows.first(where: {
+        $0.fullscreen && $0.workspace == window.workspace && $0.id != window.id
+    }) else { return focus }
+    return "fullscreen off --window-id \(holder.id); \(focus); fullscreen on --window-id \(window.id)"
+}
 
 /// One eval, so AeroSpace lays the workspace out once rather than per step.
 func swap(_ a: Window, _ b: Window, order: [CGWindowID]) {
@@ -476,7 +493,7 @@ if dryRun {
     func describe(_ w: Window) -> String { "\(w.app) [\(w.id)] on \(w.workspace)\(w.focused ? " (focused)" : "")" }
     switch mode {
     case .focus:
-        for pick in picks { print("\(pick.letter)  \(describe(pick.window))") }
+        for pick in picks { print("\(pick.letter)  \(describe(pick.window)): \(focusExpression(pick.window, among: windows))") }
         print("ring: " + workspaceKeys.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
     case .swap:
         if let focused, let plan = swapPlan(for: focused, windows: windows, picks: picks) {
@@ -554,7 +571,7 @@ func focusModeRelease(_ letter: Character) {
 
 func tap(_ pick: Pick) {
     hideEverything()
-    aerospace("focus", "--window-id", String(pick.window.id))
+    aerospace("eval", focusExpression(pick.window, among: windows))
     // Only a second tap of the same letter still means anything.
     stage = .tapped(pick)
     releaseKeys(except: keyCodes[pick.letter]!)
