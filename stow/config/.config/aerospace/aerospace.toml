@@ -84,17 +84,19 @@ alt-4 = ['workspace T', 'mode dml']
 
 # Focus (vim-style). Fullscreen follows focus: the first focus fails only when
 # the focused window is fullscreen, and then fullscreen comes off it, focus
-# moves, and fullscreen goes on whichever window is focused. At a workspace edge
-# focus stays put (the default --boundaries-action stop), so the same window
-# goes fullscreen again. AeroSpace runs the whole binding in one session and
+# moves, and fullscreen goes on whichever window is focused. That move uses
+# --ignore-floating because fullscreen on a floating window resizes it to fill
+# the screen and leaves it that size. At a workspace edge, or with only floating
+# windows that way, focus stays put (the default --boundaries-action stop), so
+# the same window goes fullscreen again. AeroSpace runs the whole binding in one session and
 # lays out once, so the split never shows in between. --fail-if-noop keeps a
 # window that was not fullscreen from being made fullscreen if the first focus
 # failed for another reason. Fullscreen is a flag on the window and never
 # changes the tile tree, so turning it off leaves the split as it was.
-alt-h = 'focus --fail-if-fullscreen left || fullscreen off --fail-if-noop && (focus left; fullscreen on)'
-alt-j = 'focus --fail-if-fullscreen down || fullscreen off --fail-if-noop && (focus down; fullscreen on)'
-alt-k = 'focus --fail-if-fullscreen up || fullscreen off --fail-if-noop && (focus up; fullscreen on)'
-alt-l = 'focus --fail-if-fullscreen right || fullscreen off --fail-if-noop && (focus right; fullscreen on)'
+alt-h = 'focus --fail-if-fullscreen left || fullscreen off --fail-if-noop && (focus --ignore-floating left; fullscreen on)'
+alt-j = 'focus --fail-if-fullscreen down || fullscreen off --fail-if-noop && (focus --ignore-floating down; fullscreen on)'
+alt-k = 'focus --fail-if-fullscreen up || fullscreen off --fail-if-noop && (focus --ignore-floating up; fullscreen on)'
+alt-l = 'focus --fail-if-fullscreen right || fullscreen off --fail-if-noop && (focus --ignore-floating right; fullscreen on)'
 
 # Move windows
 alt-shift-h = 'move left'
@@ -176,10 +178,10 @@ alt-3 = ['workspace T', 'mode loman']
 alt-4 = ['workspace T', 'mode dml']
 
 # Focus (fullscreen follows focus; see mode main)
-alt-h = 'focus --fail-if-fullscreen left || fullscreen off --fail-if-noop && (focus left; fullscreen on)'
-alt-j = 'focus --fail-if-fullscreen down || fullscreen off --fail-if-noop && (focus down; fullscreen on)'
-alt-k = 'focus --fail-if-fullscreen up || fullscreen off --fail-if-noop && (focus up; fullscreen on)'
-alt-l = 'focus --fail-if-fullscreen right || fullscreen off --fail-if-noop && (focus right; fullscreen on)'
+alt-h = 'focus --fail-if-fullscreen left || fullscreen off --fail-if-noop && (focus --ignore-floating left; fullscreen on)'
+alt-j = 'focus --fail-if-fullscreen down || fullscreen off --fail-if-noop && (focus --ignore-floating down; fullscreen on)'
+alt-k = 'focus --fail-if-fullscreen up || fullscreen off --fail-if-noop && (focus --ignore-floating up; fullscreen on)'
+alt-l = 'focus --fail-if-fullscreen right || fullscreen off --fail-if-noop && (focus --ignore-floating right; fullscreen on)'
 
 # Move windows
 alt-shift-h = 'move left'
@@ -261,10 +263,10 @@ alt-3 = ['workspace T', 'mode loman']
 alt-4 = ['workspace T', 'mode dml']
 
 # Focus (fullscreen follows focus; see mode main)
-alt-h = 'focus --fail-if-fullscreen left || fullscreen off --fail-if-noop && (focus left; fullscreen on)'
-alt-j = 'focus --fail-if-fullscreen down || fullscreen off --fail-if-noop && (focus down; fullscreen on)'
-alt-k = 'focus --fail-if-fullscreen up || fullscreen off --fail-if-noop && (focus up; fullscreen on)'
-alt-l = 'focus --fail-if-fullscreen right || fullscreen off --fail-if-noop && (focus right; fullscreen on)'
+alt-h = 'focus --fail-if-fullscreen left || fullscreen off --fail-if-noop && (focus --ignore-floating left; fullscreen on)'
+alt-j = 'focus --fail-if-fullscreen down || fullscreen off --fail-if-noop && (focus --ignore-floating down; fullscreen on)'
+alt-k = 'focus --fail-if-fullscreen up || fullscreen off --fail-if-noop && (focus --ignore-floating up; fullscreen on)'
+alt-l = 'focus --fail-if-fullscreen right || fullscreen off --fail-if-noop && (focus --ignore-floating right; fullscreen on)'
 
 # Move windows
 alt-shift-h = 'move left'
@@ -346,10 +348,10 @@ alt-3 = ['workspace T', 'mode loman']
 alt-4 = ['workspace T', 'mode dml']
 
 # Focus (fullscreen follows focus; see mode main)
-alt-h = 'focus --fail-if-fullscreen left || fullscreen off --fail-if-noop && (focus left; fullscreen on)'
-alt-j = 'focus --fail-if-fullscreen down || fullscreen off --fail-if-noop && (focus down; fullscreen on)'
-alt-k = 'focus --fail-if-fullscreen up || fullscreen off --fail-if-noop && (focus up; fullscreen on)'
-alt-l = 'focus --fail-if-fullscreen right || fullscreen off --fail-if-noop && (focus right; fullscreen on)'
+alt-h = 'focus --fail-if-fullscreen left || fullscreen off --fail-if-noop && (focus --ignore-floating left; fullscreen on)'
+alt-j = 'focus --fail-if-fullscreen down || fullscreen off --fail-if-noop && (focus --ignore-floating down; fullscreen on)'
+alt-k = 'focus --fail-if-fullscreen up || fullscreen off --fail-if-noop && (focus --ignore-floating up; fullscreen on)'
+alt-l = 'focus --fail-if-fullscreen right || fullscreen off --fail-if-noop && (focus --ignore-floating right; fullscreen on)'
 
 # Move windows
 alt-shift-h = 'move left'
