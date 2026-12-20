@@ -420,12 +420,12 @@
                                         "value": 1
                                     }
                                 ],
-                                "description": "Window: maximize",
+                                "description": "Window: fullscreen (AeroSpace)",
                                 "from": {
                                     "key_code": "return_or_enter",
                                     "modifiers": { "optional": ["any"] }
                                 },
-                                "to": [{ "shell_command": "open -g rectangle://execute-action?name=maximize" }],
+                                "to": [{ "shell_command": "/opt/homebrew/bin/aerospace fullscreen" }],
                                 "type": "basic"
                             },
                             {
