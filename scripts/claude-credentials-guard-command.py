@@ -3,7 +3,7 @@
 Reads a command on stdin for claude-credentials-guard.sh and prints it with
 these spots replaced by `x`, so the guard's scan of the text skips them:
 
-- the message or body given to git commit, git tag, gh or hc send
+- the message or body given to git commit, git tag or gh
 - the pattern given to grep or rg
 - a heredoc written to a file, or fed to one of the message commands
 
@@ -103,7 +103,6 @@ GH = {
     ("issue", "edit"): GH_EDIT,
     ("issue", "comment"): GH_COMMENT,
 }
-HC_SEND = Options(flags="--force|--json|--wait", values="--if --timeout")
 GREP = Options(
     flags="-[nrRiIwlLcHhoEFPsvq]+|-[ABCm][0-9]+|--(include|exclude|exclude-dir|color)=.*",
     numbers="-A -B -C -m",
@@ -315,9 +314,6 @@ def mentions(command):
         messages, _ = split_arguments(arguments[1:], GIT_MESSAGE)
     elif name == "gh" and tuple(texts[1:3]) in GH:
         messages, _ = split_arguments(arguments[2:], GH[tuple(texts[1:3])])
-    elif name in ("hc", "~/.local/bin/hc") and texts[1:2] == ["send"]:
-        _, operands = split_arguments(arguments[1:], HC_SEND)
-        messages = operands[1:]
     else:
         raise Unfamiliar(name)
     return [(word.start, word.end) for word in messages] + command.heredocs
