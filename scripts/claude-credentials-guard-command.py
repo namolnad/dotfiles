@@ -17,8 +17,11 @@ on the line has to be one listed below.
 import re
 import sys
 
+# `$_` isn't accepted: it repeats the last command's final word, which may be
+# exempt text.
 VARIABLE = re.compile(
-    r"\$(?:[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_\[])|\{[A-Za-z_][A-Za-z0-9_]*\}|\?)"
+    r"\$(?!_(?![A-Za-z0-9_])|\{_\})"
+    r"(?:[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_\[])|\{[A-Za-z_][A-Za-z0-9_]*\}|\?)"
 )
 PLAIN = re.compile(r"[A-Za-z0-9_./:,@%+=~#-]+")
 # Unquoted characters that can turn one word into several, or none.
@@ -74,12 +77,12 @@ GIT_MESSAGE = Options(
     messages="-[aqsvn]*m|--message",
     values="-F --file --author --date",
 )
-GH_VALUES = "-R --repo -F --body-file --notes-file --attach -m --milestone -T --template"
+GH_VALUES = "-R --repo -F --body-file --attach -m --milestone -T --template"
 GH_CREATE = Options(
-    flags="-[df]|--(draft|fill|dry-run|prerelease|generate-notes|verify-tag)",
-    messages="-b|--body|-t|--title|-n|--notes",
+    flags="-[df]|--(draft|fill|dry-run)",
+    messages="-b|--body|-t|--title",
     values=GH_VALUES + " -B --base -H --head -l --label -a --assignee -r --reviewer"
-    " -p --project --target",
+    " -p --project",
 )
 GH_EDIT = Options(
     messages="-b|--body|-t|--title",
@@ -90,6 +93,7 @@ GH_COMMENT = Options(flags="--edit-last", messages="-b|--body", values=GH_VALUES
 GH_REVIEW = Options(
     flags="-[acr]|--(approve|comment|request-changes)", messages="-b|--body", values=GH_VALUES
 )
+# `gh release create` is left out because its operands are files to upload.
 GH = {
     ("pr", "create"): GH_CREATE,
     ("pr", "edit"): GH_EDIT,
@@ -98,7 +102,6 @@ GH = {
     ("issue", "create"): GH_CREATE,
     ("issue", "edit"): GH_EDIT,
     ("issue", "comment"): GH_COMMENT,
-    ("release", "create"): GH_CREATE,
 }
 HC_SEND = Options(flags="--force|--json|--wait", values="--if --timeout")
 GREP = Options(
@@ -171,7 +174,7 @@ class Parser:
         else:
             command.words.append(self.read_word())
 
-    def read_body(self, tabs, quoted, delimiter):
+    def read_body(self, tabs, quoted, delimiter, substituted=False):
         """Reads a heredoc's lines and returns where its body starts and ends."""
         start = self.pos
         while self.pos < len(self.text):
@@ -184,6 +187,9 @@ class Parser:
                 if not quoted and HEREDOC_EXPANSION.search(self.text[start:line_start]):
                     raise Unfamiliar("expansion in a heredoc")
                 return start, line_start
+            # Inside `$(...)`, bash also ends the heredoc at `EOF)`.
+            if substituted and line.lstrip("\t").startswith(delimiter):
+                raise Unfamiliar("line that may end the heredoc")
             self.pos = end + 1
         raise Unfamiliar("unterminated heredoc")
 
@@ -217,6 +223,8 @@ class Parser:
         if self.pos == word.start:
             raise Unfamiliar("missing word")
         word.end = self.pos
+        if word.text.isdigit() and self.text[self.pos : self.pos + 1] in ("<", ">"):
+            raise Unfamiliar("number the shell reads as part of a redirection")
         if self.pending and "\n" in self.text[word.start : word.end]:
             raise Unfamiliar("line break before a heredoc's body")
         return word
@@ -228,7 +236,7 @@ class Parser:
             following = self.text[self.pos + 1 : self.pos + 2]
             heredoc = self.match(MESSAGE_HEREDOC)
             if heredoc:
-                start, end = self.read_body(*heredoc.groups())
+                start, end = self.read_body(*heredoc.groups(), substituted=True)
                 word.text += self.text[start:end]
                 if not self.match(MESSAGE_HEREDOC_END):
                     raise Unfamiliar("command after a heredoc")
