@@ -223,7 +223,7 @@ class Parser:
         if self.pos == word.start:
             raise Unfamiliar("missing word")
         word.end = self.pos
-        if word.text.isdigit() and self.text[self.pos : self.pos + 1] in ("<", ">"):
+        if word.text.isdigit() and self.text.startswith(("<", ">", "&>"), self.pos):
             raise Unfamiliar("number the shell reads as part of a redirection")
         if self.pending and "\n" in self.text[word.start : word.end]:
             raise Unfamiliar("line break before a heredoc's body")
