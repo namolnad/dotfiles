@@ -37,6 +37,20 @@ check_path() {
   return 1
 }
 
+deny_path() {
+  deny "Only encrypted *.enc files may be touched inside a credentials folder (blocked: $1)."
+}
+
+# Refuses a command whose text mentions an unencrypted credentials path
+# anywhere. Only words with a slash count as paths.
+scan_text() {
+  local word
+  for word in $(tr ';|&<>()' '       ' <<<"$1"); do
+    [[ "$word" == */* ]] || continue
+    check_path "$word" || deny_path "$word"
+  done
+}
+
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
     path=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
@@ -53,20 +67,15 @@ case "$tool" in
     command=$(jq -r '.tool_input.command // empty' <<<"$input")
     [[ "$command" =~ credentials:(show|edit|diff|fetch) ||"$command" == *RAILS_MASTER_KEY* ]] &&
       deny "Decrypting Rails credentials isn't allowed."
-    first_word=$(awk '{print $1}' <<<"$command")
-    # Split on whitespace and shell operators, then check each word that names
-    # a credentials path. Only words with a slash count as paths, so the bare
-    # word in a commit message or heredoc passes. A bare folder is allowed
-    # only as a cp/mv/git target.
-    for word in $(tr ';|&<>()' '      ' <<<"$command"); do
-      [[ "$word" == */* ]] || continue
-      check_path "$word" && continue
-      if [[ "$word" == */credentials/ || "$word" == */credentials ]] &&
-         [[ "$first_word" == cp || "$first_word" == mv || "$first_word" == git ]]; then
-        continue
-      fi
-      deny "Only encrypted *.enc files may be touched inside a credentials folder (blocked: $word)."
-    done
+    [[ "$command" == *credentials* ]] || exit 0
+    # The parser tells a file argument from a path that is only mentioned.
+    # Without a clear answer from it, any mention is refused.
+    verdict=$(/usr/bin/python3 -I -S "${BASH_SOURCE[0]%/*}/claude-credentials-guard-command.py" <<<"$command" 2>/dev/null)
+    case "$verdict" in
+      allow) ;;
+      "deny "*) deny_path "${verdict#deny }" ;;
+      *) scan_text "$command" ;;
+    esac
     ;;
 esac
 exit 0
