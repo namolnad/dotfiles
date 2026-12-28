@@ -53,6 +53,12 @@ case "$tool" in
     command=$(jq -r '.tool_input.command // empty' <<<"$input")
     [[ "$command" =~ credentials:(show|edit|diff|fetch) ||"$command" == *RAILS_MASTER_KEY* ]] &&
       deny "Decrypting Rails credentials isn't allowed."
+    # Drop text that only mentions a path, such as a commit message. If the
+    # script doesn't fully understand the command, the scan sees all of it.
+    if [[ "$command" == *credentials* ]] &&
+       rest=$(/usr/bin/python3 -I -S "${BASH_SOURCE[0]%/*}/claude-credentials-guard-command.py" <<<"$command" 2>/dev/null); then
+      command=$rest
+    fi
     first_word=$(awk '{print $1}' <<<"$command")
     # Split on whitespace and shell operators, then check each word that names
     # a credentials path. Only words with a slash count as paths, so the bare
