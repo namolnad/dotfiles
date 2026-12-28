@@ -6,6 +6,8 @@ existed before a rule was added (or before a config reload) stay where they are.
 This re-runs the same rules over the current window list.
 
 Rules are read straight from aerospace.toml, so there is one source of truth.
+The floating guard there is honoured too: a floating window is left alone
+unless a rule above the guard claims it, as AeroSpace does at detection.
 
 Usage:
   resnap-windows.py            # move windows
@@ -37,25 +39,36 @@ PATTERNS = {
     "title": re.compile(r"^if\.window-title-regex-substring" + _STR),
 }
 RUN_RE = re.compile(r"""^run\s*=\s*['"]move-node-to-workspace\s+(\S+?)['"]\s*$""")
+# The callback that stops processing for windows that arrive floating.
+GUARD_RE = re.compile(r"""^if\s*=\s*'test %\{window-layout\} = floating'\s*$""")
 
 
 def parse_rules(path):
-    """Return [{app-id, app-name, title, workspace}] in config order."""
+    """Return [{app-id, app-name, title, workspace}] in config order.
+
+    The floating guard comes back as {"guard": True} in its place in the order.
+    """
     rules, cur = [], None
+
+    def keep(rule):
+        if rule and (rule.get("workspace") or rule.get("guard")):
+            rules.append(rule)
+
     with open(path, encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
             if line.startswith("[[on-window-detected]]"):
-                if cur and cur.get("workspace"):
-                    rules.append(cur)
+                keep(cur)
                 cur = {}
                 continue
             if cur is None or not line or line.startswith("#"):
                 continue
             if line.startswith("["):  # left the on-window-detected blocks
-                if cur.get("workspace"):
-                    rules.append(cur)
+                keep(cur)
                 cur = None
+                continue
+            if GUARD_RE.match(line):
+                cur["guard"] = True
                 continue
             for key, pat in PATTERNS.items():
                 m = pat.match(line)
@@ -66,13 +79,14 @@ def parse_rules(path):
                 m = RUN_RE.match(line)
                 if m:
                     cur["workspace"] = m.group(1)
-    if cur and cur.get("workspace"):
-        rules.append(cur)
+    keep(cur)
     return rules
 
 
 def matches(rule, win):
     """Every 'if.' condition present on the rule must match (AeroSpace semantics)."""
+    if rule.get("guard"):
+        return win.get("window-layout") == "floating"
     if "app-id" in rule and rule["app-id"] != (win.get("app-bundle-id") or ""):
         return False
     if "app-name" in rule and not re.search(rule["app-name"], win.get("app-name") or ""):
@@ -92,15 +106,18 @@ def main():
     windows = json.loads(
         subprocess.run(
             [AEROSPACE, "list-windows", "--all", "--json", "--format",
-             "%{window-id}%{app-bundle-id}%{app-name}%{window-title}%{workspace}"],
+             "%{window-id}%{app-bundle-id}%{app-name}%{window-title}%{workspace}%{window-layout}"],
             capture_output=True, text=True, check=True,
         ).stdout
     )
 
-    moved = skipped = 0
+    moved = skipped = floating = 0
     for win in windows:
         rule = next((r for r in rules if matches(r, win)), None)
         if rule is None:
+            continue
+        if rule.get("guard"):
+            floating += 1
             continue
         target = rule["workspace"]
         if win.get("workspace") == target:
@@ -119,7 +136,8 @@ def main():
 
     verb = "would move" if dry_run else "moved"
     print(f"\n{verb} {moved}, already correct {skipped}, "
-          f"{len(windows) - moved - skipped} unmatched")
+          f"left floating {floating}, "
+          f"{len(windows) - moved - skipped - floating} unmatched")
 
 
 if __name__ == "__main__":

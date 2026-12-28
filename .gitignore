@@ -30,3 +30,6 @@ stow/config/.config/gh/hosts.yml
 # Repo-root .claude/: agent worktrees and local notes in this checkout.
 # Anchored, so the tracked stow/config/.claude/ is unaffected.
 /.claude/
+
+# Python bytecode, from running scripts in stow/config/.config/scripts.
+__pycache__/
